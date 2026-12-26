@@ -289,19 +289,66 @@ local function set(obj, prop, value)
 	obj[prop] = value
 end
 
-local function optimize(v)
-	if isEffect(v) then
-		set(v, "Enabled", false)
-	elseif v:IsA("Decal") then
+-- things you actually use keep their textures: your avatar, tools,
+-- and anything you can click or interact with
+local function interactive(o)
+	return o ~= nil and (o:FindFirstChildWhichIsA("ClickDetector") ~= nil
+		or o:FindFirstChildWhichIsA("ProximityPrompt") ~= nil)
+end
+
+local function inUse(v)
+	local char = Players.LocalPlayer.Character
+	if char and v:IsDescendantOf(char) then return true end
+	return v:FindFirstAncestorOfClass("Tool") ~= nil or interactive(v) or interactive(v.Parent)
+end
+
+local function stripTexture(v)
+	if v:IsA("Decal") then -- includes Texture
 		set(v, "Transparency", 1)
-	elseif v:IsA("BasePart") then
-		set(v, "CastShadow", false)
-		set(v, "Reflectance", 0)
-		set(v, "Material", Enum.Material.SmoothPlastic)
+	elseif v:IsA("SurfaceAppearance") then
+		set(v, "Parent", nil)
+	elseif v:IsA("MeshPart") then
+		set(v, "TextureID", "")
+	elseif v:IsA("SpecialMesh") then
+		set(v, "TextureId", "")
+	elseif v:IsA("Shirt") then
+		set(v, "ShirtTemplate", "")
+	elseif v:IsA("Pants") then
+		set(v, "PantsTemplate", "")
+	elseif v:IsA("ShirtGraphic") then
+		set(v, "Graphic", "")
 	end
 end
 
-local boosted, boostConn = false, nil
+-- preset Low: all effects and textures off (GUI, signs and sounds are not touched)
+local function optimize(v)
+	if isEffect(v) then
+		set(v, "Enabled", false)
+		-- stays invisible even if the game calls Emit() or turns it on again
+		if v:IsA("ParticleEmitter") then
+			set(v, "Lifetime", NumberRange.new(0))
+		elseif v:IsA("Trail") or v:IsA("Beam") then
+			set(v, "Transparency", NumberSequence.new(1))
+		end
+	elseif v:IsA("Explosion") then
+		v.Visible = false
+	elseif v:IsA("Light") then
+		set(v, "Shadows", false) -- light stays so dark maps are still playable
+	elseif v:IsA("Clouds") then
+		set(v, "Enabled", false)
+	elseif v:IsA("Sky") or v:IsA("Atmosphere") then
+		set(v, "Parent", nil)
+	else
+		if v:IsA("BasePart") then
+			pcall(set, v, "CastShadow", false)
+			pcall(set, v, "Reflectance", 0)
+			pcall(set, v, "Material", Enum.Material.SmoothPlastic)
+		end
+		if not inUse(v) then stripTexture(v) end
+	end
+end
+
+local boosted, boostConns, grassOff = false, {}, false
 local function boost(fn, level)
 	fn = fn or optimize
 	pcall(set, Lighting, "GlobalShadows", false)
@@ -309,18 +356,34 @@ local function boost(fn, level)
 	for _, prop in ipairs({"WaterWaveSize", "WaterWaveSpeed", "WaterReflectance"}) do
 		pcall(set, workspace.Terrain, prop, 0)
 	end
+	-- terrain grass (only if the executor allows it)
+	if fn == optimize and not grassOff and sethiddenproperty and gethiddenproperty then
+		local ok, grass = pcall(gethiddenproperty, workspace.Terrain, "Decoration")
+		if ok and grass == true then
+			grassOff = pcall(sethiddenproperty, workspace.Terrain, "Decoration", false)
+		end
+	end
 	if setfpscap then pcall(setfpscap, extra.cap > 0 and extra.cap or 120) end
 	each(fn)
 	if not boosted then
 		boosted = true
-		boostConn = workspace.DescendantAdded:Connect(function(v) pcall(fn, v) end)
-		table.insert(conns, boostConn)
+		local function added(v)
+			task.defer(function()
+				if boosted then pcall(fn, v) end
+			end)
+		end
+		for _, root in ipairs({workspace, Lighting}) do
+			local c = root.DescendantAdded:Connect(added)
+			table.insert(boostConns, c)
+			table.insert(conns, c)
+		end
 	end
 	result.Text = "Boost active"
 end
 
 local function unboost()
-	if boostConn then boostConn:Disconnect() boostConn = nil end
+	for _, c in ipairs(boostConns) do c:Disconnect() end
+	boostConns = {}
 	boosted = false
 	local n = 0
 	for obj, props in pairs(saved) do
@@ -331,6 +394,10 @@ local function unboost()
 		if n % 500 == 0 then task.wait() end
 	end
 	saved = {}
+	if grassOff then
+		pcall(sethiddenproperty, workspace.Terrain, "Decoration", true)
+		grassOff = false
+	end
 	if setfpscap then pcall(setfpscap, extra.cap > 0 and extra.cap or originalCap) end
 	result.Text = "Restored"
 end
@@ -1582,8 +1649,10 @@ local function extras()
 		extra.keep[name] = on or nil
 		if on then -- turn back on what Boost already switched off
 			for obj, props in pairs(saved) do
-				if obj.Name == name and isRawEffect(obj) and props.Enabled ~= nil then
-					pcall(function() obj.Enabled = props.Enabled end)
+				if obj.Name == name and isRawEffect(obj) then
+					for prop, value in pairs(props) do
+						pcall(function() obj[prop] = value end)
+					end
 					saved[obj] = nil
 				end
 			end
@@ -1848,19 +1917,19 @@ local function organize()
 	local groups = {
 		{name = "FPS", items = {
 			{ui.preset, "preset low medium high boost lag fps grafik graphics laju"},
+			{ui.autoPreset, "auto fps preset lag rendah"},
+			{autoBtn, "auto clear timer fps lag"},
+			{timeRow, "auto clear masa minit time"},
+			{overBtn, "memory limit clear ram fps lag"},
+			{limitRow, "memory limit mb ram"},
 			{scanBtn, "scan map kira effect texture parts"},
 			{clearBtn, "clear effects buang padam memory lag"},
 			{ui.bench, "benchmark test uji fps"},
 			{ui.whitelist, "effect whitelist kekal simpan"},
 			{ui.cap, "fps cap had limit panas bateri"},
-			{ui.autoPreset, "auto fps preset lag rendah"},
 			{infoBtn, "fps bar ping memory info masa jam"},
 		}},
 		{name = "Auto", items = {
-			{autoBtn, "auto clear timer"},
-			{timeRow, "auto clear masa minit time"},
-			{overBtn, "memory limit clear ram"},
-			{limitRow, "memory limit mb ram"},
 			{afkBtn, "afk mode skrin hitam jimat"},
 			{ui.antiAfk, "anti afk idle kick"},
 			{ui.clicker, "autoclick auto click tap klik"},
