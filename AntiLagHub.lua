@@ -3456,12 +3456,13 @@ feature("Spectate", function()
 	end
 end)
 
--- Game Scripts: run scripts from GitHub links (from GAME_SCRIPTS or added in the hub)
+-- Game Scripts: run a loadstring line, a raw link or Lua code (from GAME_SCRIPTS or added in the hub)
 feature("Games", function()
 	local HttpService = game:GetService("HttpService")
 	local FILE = "AntiLagHub_games.json" -- one list, shared by every game
 	local added = {} -- {{game = "...", scripts = {{name = "...", url = "..."}}}}
 	local open, form, filterText = {}, nil, ""
+	local boxes = {} -- text boxes of the open form
 
 	pcall(function()
 		if not isfile(FILE) then return end
@@ -3477,43 +3478,89 @@ feature("Games", function()
 	local function save()
 		local ok = writefile and pcall(function() writefile(FILE, HttpService:JSONEncode(added)) end)
 		if not ok then say("This executor cannot save your list") end
+		return ok
 	end
 
-	-- GitHub links only; normal file links are turned into raw links
+	local function trim(s)
+		return (tostring(s or ""):match("^%s*(.-)%s*$"))
+	end
+
+	-- turn page links into raw file links
 	local function rawUrl(url)
-		url = tostring(url or ""):gsub("%s", "")
-		local user, repo, kind, path = url:match("^https://github%.com/([^/]+)/([^/]+)/(%a+)/([^?#]+)")
+		local user, repo, kind, path = url:match("^https?://github%.com/([^/]+)/([^/]+)/(%a+)/([^?#]+)")
 		if user and (kind == "blob" or kind == "raw") then
 			return ("https://raw.githubusercontent.com/%s/%s/%s"):format(user, repo, path)
 		end
-		if url:match("^https://raw%.githubusercontent%.com/.")
-			or url:match("^https://gist%.githubusercontent%.com/.") then
-			return url
+		local id = url:match("^https?://pastebin%.com/(%w+)/?$")
+		if id then return "https://pastebin.com/raw/" .. id end
+		return url
+	end
+
+	-- returns a link when the input is only a link, otherwise nil (it is code)
+	local function asLink(text)
+		text = text:match("^[\"'](https?://[^\"'%s]+)[\"']$") or text
+		if text:match("^[%w%-]+%.[%w%-%.]+/%S+$") then text = "https://" .. text end
+		if text:match("^https?://%S+$") then return rawUrl(text) end
+		return nil
+	end
+
+	local function looksLikeScript(text)
+		return asLink(text) ~= nil or text:find("loadstring", 1, true) ~= nil
+	end
+
+	-- returns an error message, or nil when the input can be used
+	local function check(text)
+		if text == "" then return "Paste a loadstring or raw link first" end
+		local link = asLink(text)
+		if link then
+			if link:match("^https?://github%.com/") and not link:find("/releases/", 1, true) then
+				return "That is a repo page. Open the file, then copy its link"
+			end
+			return nil
+		end
+		if not loadstring then return "This executor has no loadstring" end
+		local fn, problem = loadstring(text)
+		if not fn then
+			warn(problem)
+			return "Code incomplete or wrong: copy the whole line again"
 		end
 		return nil
 	end
 
-	local function runScript(name, url)
-		local link = rawUrl(url)
-		if not link then say("Only GitHub file links work") return end
+	local function runScript(name, input)
+		local text = trim(input)
+		local problem = check(text)
+		if problem then say(problem) return end
 		if not loadstring then say("This executor has no loadstring") return end
 		say("Loading " .. name .. "...")
 		task.spawn(function()
-			local ok, source = pcall(function() return game:HttpGet(link) end)
-			if not ok or source == "404: Not Found" then say("Download failed: check the link") return end
-			local fn, problem = loadstring(source)
+			local code, link = text, asLink(text)
+			if link then
+				local ok, source = pcall(function() return game:HttpGet(link) end)
+				if not ok or source == "404: Not Found" then say("Download failed: check the link") return end
+				code = source
+			end
+			local fn, broken = loadstring(code)
 			if not fn then
 				say(name .. ": script has a code error")
-				warn(problem)
+				warn(broken)
 				return
 			end
 			say(name .. " started")
 			local ran, message = pcall(fn)
 			if not ran then
-				say(name .. " stopped with an error")
-				warn(message)
+				say(name .. " error: " .. tostring(message):sub(1, 90))
+				warn(name .. ": " .. tostring(message))
 			end
 		end)
+	end
+
+	-- small text under each script name
+	local function describe(input)
+		local text = trim(input)
+		local link = asLink(text) or text:match("https?://[^%s\"'%)]+")
+		if not link then return "Lua code" end
+		return link:match("githubusercontent%.com/([^/]+/[^/]+)") or link:match("//([^/]+)") or "link"
 	end
 
 	-- code list + saved list, joined by game name
@@ -3581,31 +3628,39 @@ feature("Games", function()
 
 	local render
 
-	local function input(placeholder, key)
-		local box = make("TextBox", line(34), {
+	local function input(placeholder, key, tall)
+		local box = make("TextBox", line(tall and 70 or 34), {
 			Size = UDim2.fromScale(1, 1), PlaceholderText = placeholder, Text = form[key] or "",
 			ClearTextOnFocus = false, TextColor3 = white, PlaceholderColor3 = muted, TextSize = 12,
 			Font = Enum.Font.Gotham, BackgroundColor3 = Color3.fromRGB(28, 30, 39),
-			TextTruncate = Enum.TextTruncate.AtEnd,
+			MultiLine = tall == true, TextWrapped = true, ClipsDescendants = true,
 		})
 		outline(box)
+		boxes[key] = box
 		box:GetPropertyChangedSignal("Text"):Connect(function()
 			if form then form[key] = box.Text end
 		end)
 	end
 
 	local function saveForm()
-		local name = (form.name or ""):match("^%s*(.-)%s*$")
-		if name == "" then say("Type a name first") return end
+		for key, box in pairs(boxes) do form[key] = box.Text end
+		local name = trim(form.name)
 		if not form.game then -- new game
+			if name == "" then say("Type a game name first") return end
 			for _, g in ipairs(merged()) do
 				if g.key == name:lower() then say("That game is already in the list") return end
 			end
 			table.insert(added, {game = name, scripts = {}})
 			open[name:lower()] = true
 		else -- new script
-			local link = rawUrl(form.url)
-			if not link then say("Paste a GitHub file link") return end
+			local code = trim(form.code)
+			-- script pasted into the name box by mistake: swap them
+			if looksLikeScript(name) and not looksLikeScript(code) then
+				name, code = code, name
+			end
+			local problem = check(code)
+			if problem then say(problem) return end
+			if name == "" then name = "Script " .. (#form.game.scripts + 1) end
 			local target
 			for _, g in ipairs(added) do
 				if g.game:lower() == form.game.key then target = g end
@@ -3614,11 +3669,10 @@ feature("Games", function()
 				target = {game = form.game.name, scripts = {}}
 				table.insert(added, target)
 			end
-			table.insert(target.scripts, {name = name, url = link})
+			table.insert(target.scripts, {name = name, url = code})
 		end
 		form = nil
-		save()
-		say("Saved")
+		if save() then say("Saved") end
 		render()
 	end
 
@@ -3635,7 +3689,7 @@ feature("Games", function()
 		for _, child in ipairs(page:GetChildren()) do
 			if child:IsA("GuiObject") then child:Destroy() end
 		end
-		order = 0
+		order, boxes = 0, {}
 
 		button(line(34), "+ Add Game", accent, UDim2.fromScale(1, 1), UDim2.new(), function()
 			form = {}
@@ -3675,8 +3729,7 @@ feature("Games", function()
 				if expanded then
 					for _, sc in ipairs(g.scripts) do
 						local holder = line(40)
-						local source = (rawUrl(sc.url) or ""):match("githubusercontent%.com/([^/]+/[^/]+)")
-						local text = sc.name .. "\n" .. (source or "invalid link")
+						local text = sc.name .. "\n" .. describe(sc.url)
 						button(holder, text, Color3.fromRGB(45, 38, 80),
 							UDim2.new(1, sc.owner and -54 or -14, 1, 0), UDim2.fromOffset(14, 0), function(b)
 								twoTap(b, "Tap again to run", function()
@@ -3697,8 +3750,8 @@ feature("Games", function()
 						end
 					end
 					if form and form.game and form.game.key == g.key then
-						input("Script name", "name")
-						input("GitHub link", "url")
+						input("Script name (optional)", "name")
+						input("Paste loadstring(...) or raw link", "code", true)
 						formButtons()
 					else
 						button(line(30), "+ Add Script", blue, UDim2.new(1, -14, 1, 0), UDim2.fromOffset(14, 0), function()
