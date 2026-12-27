@@ -1,4 +1,4 @@
--- GANTI dengan link "Raw" GitHub awak
+-- REPLACE this with your GitHub "Raw" link
 local SCRIPT_URL = "https://raw.githubusercontent.com/USERNAME/REPO/main/AntiLagHub.lua"
 
 -- Autoload: wait for the game, then queue for the next teleport
@@ -18,9 +18,21 @@ do
 	end
 end
 
--- AntiLag Hub v3.8 (local effects only)
+-- ============================================================
+-- GAME SCRIPTS: put your own GitHub links here
+-- (you can also add games and scripts from the hub: Game section)
+-- ============================================================
+local GAME_SCRIPTS = {
+	-- Remove the "--" in front of these lines, then edit them:
+	-- {game = "Game Name", scripts = {
+	-- 	{name = "Script 1", url = "https://github.com/USER/REPO/blob/main/script.lua"},
+	-- 	{name = "Script 2", url = "https://raw.githubusercontent.com/USER/REPO/main/script.lua"},
+	-- }},
+}
+
+-- AntiLag Hub v4.0
 local ICON_ID = "" -- optional: "rbxassetid://YOUR_IMAGE_ID"
-local HUB_W, HUB_H = 520, 480 -- saiz maksimum kotak hub (auto kecil ikut skrin)
+local HUB_W, HUB_H = 520, 480 -- maximum hub size (shrinks to fit the screen)
 
 local env = (getgenv and getgenv()) or _G
 if env.AntiLagHub then pcall(env.AntiLagHub) end
@@ -52,8 +64,8 @@ local function beep() pcall(function() SoundService:PlayLocalSound(click) end) e
 
 local white, dark = Color3.fromRGB(236, 237, 242), Color3.fromRGB(17, 18, 23)
 local accent, muted = Color3.fromRGB(124, 92, 255), Color3.fromRGB(140, 143, 162)
-local green, red = accent, Color3.fromRGB(205, 70, 86) -- green = warna aktif
-local blue = Color3.fromRGB(36, 39, 50) -- warna kad / butang
+local green, red = accent, Color3.fromRGB(205, 70, 86) -- green = active color
+local blue = Color3.fromRGB(36, 39, 50) -- card / button color
 
 local function make(class, parent, props)
 	local o = Instance.new(class)
@@ -203,7 +215,7 @@ local function resize()
 	local s = gui.AbsoluteSize
 	if s.X == 0 then return end
 	window.Size = UDim2.fromOffset(math.min(HUB_W, s.X - 16),
-		math.min(HUB_H, s.Y - 32)) -- ruang atas untuk FPS bar
+		math.min(HUB_H, s.Y - 32)) -- leave room for the FPS bar
 	place(window, window.Position.X.Offset, window.Position.Y.Offset)
 end
 connect(gui:GetPropertyChangedSignal("AbsoluteSize"), resize)
@@ -257,7 +269,7 @@ local function isEffect(v)
 	return isRawEffect(v) and not extra.keep[v.Name]
 end
 
--- kerja dipecahkan: maksimum 4 ms setiap frame supaya tak tersangkut
+-- split the work: max 4 ms per frame so the game does not freeze
 local function each(fn)
 	local t = os.clock()
 	for _, root in ipairs({workspace, Lighting}) do
@@ -656,7 +668,7 @@ local function rootOf(p)
 		or char:FindFirstChildWhichIsA("BasePart")
 end
 
--- diisi oleh modul Spectate di bawah
+-- filled in by the Spectate module below
 local look = function() return false end
 local stopView = function() end
 
@@ -778,32 +790,17 @@ env.AntiLagHub = function()
 	closeBright()
 end
 
--- Menu order, grouped by section
-local function section(parent, text, position)
-	make("TextLabel", parent, {
-		Size = UDim2.new(1, -18, 0, 20), LayoutOrder = position, Text = text,
-		TextSize = 12, TextColor3 = Color3.fromRGB(190, 160, 255),
-		Font = Enum.Font.GothamBold, BackgroundTransparency = 1,
-	})
-end
-
 result.LayoutOrder = 1
-section(panel, "GRAPHICS", 2)
 scanBtn.LayoutOrder, clearBtn.LayoutOrder = 5, 6
-section(panel, "AUTO CLEAR", 7)
 autoBtn.LayoutOrder, timeRow.LayoutOrder = 8, 9
 overBtn.LayoutOrder, limitRow.LayoutOrder = 10, 11
-section(panel, "OTHER", 12)
 afkBtn.LayoutOrder, infoBtn.LayoutOrder = 13, 14
-
-section(cheat, "VISUAL", 1)
 brightBtn.LayoutOrder = 2
-section(cheat, "PLAYERS", 10)
 countLabel.LayoutOrder = 11
 stopBtn.LayoutOrder = 12
 
--- Setiap modul dijalankan berasingan: elak had 200 local Luau,
--- dan kalau satu modul error, yang lain tetap jalan
+-- Every module runs separately: avoids Luau's 200-local limit,
+-- and if one module errors, the others still work
 local failed = {}
 local function feature(name, fn)
 	local ok, err = pcall(fn)
@@ -1078,7 +1075,6 @@ feature("Server", function()
 	end)
 
 	-- Server tools
-	section(cheat, "SERVER", 3)
 	local status = make("TextLabel", cheat, {
 		Size = UDim2.new(1, -18, 0, 36), LayoutOrder = 9, Text = "Ready",
 		TextColor3 = white, TextSize = 12, TextWrapped = true,
@@ -1176,9 +1172,9 @@ feature("Server", function()
 	end
 end)
 
--- Autoclick Pro (tetingkap sendiri, boleh drag mana-mana) | F6 = start/stop (PC)
+-- Autoclick Pro (own window, drag anywhere) | F6 = start/stop (PC)
 feature("Autoclick", function()
-	if env.AutoClickPro then pcall(env.AutoClickPro) env.AutoClickPro = nil end -- tutup versi berasingan
+	if env.AutoClickPro then pcall(env.AutoClickPro) env.AutoClickPro = nil end -- close the standalone version
 
 	local Players = game:GetService("Players")
 	local RunService = game:GetService("RunService")
@@ -1316,10 +1312,10 @@ feature("Autoclick", function()
 
 	local stat = card("Frame", 62)
 	local big = label(stat, "0", 30, {Size = UDim2.new(0.45, 0, 0, 40), TextColor3 = CYAN, Font = Enum.Font.GothamBlack})
-	label(stat, "CPS dihantar", 10, {Position = UDim2.fromOffset(0, 40), Size = UDim2.new(0.45, 0, 0, 14), TextColor3 = muted})
+	label(stat, "CPS sent", 10, {Position = UDim2.fromOffset(0, 40), Size = UDim2.new(0.45, 0, 0, 14), TextColor3 = muted})
 	local status = label(stat, "Ready", 12, {Position = UDim2.fromScale(0.45, 0), Size = UDim2.new(0.55, -6, 1, 0), TextWrapped = true})
 
-	-- Slider kelajuan
+	-- Speed slider
 	local slideCard = card("Frame", 50)
 	local speedText = label(slideCard, "", 12, {Size = UDim2.new(1, 0, 0, 24)})
 	local track = make("TextButton", slideCard, {Position = UDim2.fromOffset(14, 24), Size = UDim2.new(1, -28, 0, 22),
@@ -1401,12 +1397,12 @@ feature("Autoclick", function()
 		cfg.cps = v
 	end, function(v) return cfg.cps == v end)
 	buttonRow(METHODS, function(v) toggleRun(false) cfg.method = v end, function(v) return cfg.method == v end)
-	stepper("targets", 1, 5, 1, function(v) return "Target: " .. v end)
-	stepper("max", 0, 10000, 100, function(v) return v == 0 and "Had klik: tiada" or "Had klik: " .. v end)
-	stepper("minutes", 0, 120, 1, function(v) return v == 0 and "Timer: tiada" or "Timer: " .. v .. " min" end)
-	stepper("delay", 0, 10, 1, function(v) return "Delay mula: " .. v .. " s" end)
+	stepper("targets", 1, 5, 1, function(v) return "Targets: " .. v end)
+	stepper("max", 0, 10000, 100, function(v) return v == 0 and "Click limit: none" or "Click limit: " .. v end)
+	stepper("minutes", 0, 120, 1, function(v) return v == 0 and "Timer: none" or "Timer: " .. v .. " min" end)
+	stepper("delay", 0, 10, 1, function(v) return "Start delay: " .. v .. " s" end)
 	toggleRow("double", "Double Click")
-	toggleRow("marker", "Tunjuk Target")
+	toggleRow("marker", "Show Targets")
 
 	local startBtn = make("TextButton", win, {Position = UDim2.new(0, 8, 1, -48), Size = UDim2.new(1, -16, 0, 40),
 		BackgroundColor3 = Color3.new(1, 1, 1)}, 12)
@@ -1430,7 +1426,7 @@ feature("Autoclick", function()
 		markers[i] = m
 	end
 
-	-- Enjin klik
+	-- Click engine
 	local running, count, acc, index = false, 0, 0, 0
 	local startAt, lastCount, lastTime = 0, 0, 0
 	local held
@@ -1454,7 +1450,7 @@ feature("Autoclick", function()
 		local a, s = o.AbsolutePosition, o.AbsoluteSize
 		return o.Visible and p.X >= a.X and p.X <= a.X + s.X and p.Y >= a.Y and p.Y <= a.Y + s.Y
 	end
-	-- jump: terus suruh karakter lompat (hanya bila kaki atas lantai)
+	-- jump: make the character jump directly (only when on the ground)
 	local lastJump = 0
 	local function jump()
 		local hum = me.Character and me.Character:FindFirstChildOfClass("Humanoid")
@@ -1485,7 +1481,7 @@ feature("Autoclick", function()
 			local p = m.AbsolutePosition + m.AbsoluteSize / 2
 			if over(win, p) or over(mini, p) or over(openBtn, p)
 				or over(window, p) or over(icon, p) then return "hub" end
-			if onJumpButton(p) then return jump() end -- target atas butang jump Roblox
+			if onJumpButton(p) then return jump() end -- target is on the Roblox jump button
 			p += Vector2.new(0, GuiService:GetGuiInset().Y)
 			held = {method = cfg.method, pos = p}
 			pointer(cfg.method, p, true)
@@ -1496,7 +1492,7 @@ feature("Autoclick", function()
 	local function stop(message)
 		running = false
 		release()
-		big.Text, status.Text = "0", message or "Berhenti"
+		big.Text, status.Text = "0", message or "Stopped"
 		paint()
 	end
 	function toggleRun(on)
@@ -1508,7 +1504,7 @@ feature("Autoclick", function()
 		running, count, acc, index, lastCount = true, 0, 0, 0, 0
 		startAt = os.clock() + cfg.delay
 		lastTime = startAt
-		status.Text = "Mula..."
+		status.Text = "Starting..."
 		paint()
 	end
 
@@ -1516,18 +1512,18 @@ feature("Autoclick", function()
 		if not running then return end
 		local now = os.clock()
 		if now < startAt then
-			status.Text = "Mula dalam " .. math.ceil(startAt - now)
+			status.Text = "Starting in " .. math.ceil(startAt - now)
 			return
 		end
 		acc += math.min(dt, 0.1) * cfg.cps * (cfg.double and 2 or 1)
 		local n
 		if cfg.turbo then
-			-- turbo: tekan + lepas serentak, banyak klik setiap frame
+			-- turbo: press + release together, many clicks per frame
 			n = math.floor(acc)
 			acc -= n
 			n = math.min(n, PER_FRAME)
 		else
-			-- biasa: tahan satu frame (paling serasi dengan game)
+			-- normal: hold for one frame (most compatible with games)
 			if held then release() return end
 			n = acc >= 1 and 1 or 0
 			acc = math.min(acc - n, 1)
@@ -1535,20 +1531,20 @@ feature("Autoclick", function()
 		local waiting = false
 		for _ = 1, n do
 			local ok, res = pcall(down)
-			if not ok then stop("Kaedah tak disokong, cuba yang lain") return end
-			if res == "hub" then stop("Alih target dari GUI") return end
+			if not ok then stop("Method not supported, try another") return end
+			if res == "hub" then stop("Move the target off the GUI") return end
 			if res == "notool" then waiting = true break end
 			if res == "air" then continue end
 			count += 1
 			if cfg.turbo then release() end
-			if cfg.max > 0 and count >= cfg.max then stop("Siap: " .. count) return end
-			if os.clock() - now > 0.006 then break end -- elak game sangkut
+			if cfg.max > 0 and count >= cfg.max then stop("Done: " .. count) return end
+			if os.clock() - now > 0.006 then break end -- keep the game smooth
 		end
-		if cfg.minutes > 0 and now - startAt >= cfg.minutes * 60 then stop("Masa tamat: " .. count) return end
+		if cfg.minutes > 0 and now - startAt >= cfg.minutes * 60 then stop("Time is up: " .. count) return end
 		if now - lastTime >= 0.5 then
 			local real = math.floor((count - lastCount) / (now - lastTime) + 0.5)
 			big.Text, mini.Text = tostring(real), "■\n" .. real
-			status.Text = waiting and "Equip tool dulu" or "Klik: " .. count
+			status.Text = waiting and "Equip a tool first" or "Clicks: " .. count
 			lastCount, lastTime = count, now
 		end
 	end)
@@ -1558,7 +1554,7 @@ feature("Autoclick", function()
 		for _, f in ipairs(refreshers) do f() end
 		local frac = cfg.cps / (cfg.turbo and TURBO_MAX or NORMAL_MAX)
 		fill.Size, knob.Position = UDim2.fromScale(frac, 1), UDim2.fromScale(frac, 0.5)
-		speedText.Text = "Kelajuan: " .. cfg.cps .. " CPS"
+		speedText.Text = "Speed: " .. cfg.cps .. " CPS"
 		for i, m in ipairs(markers) do
 			m.Visible = win.Visible and cfg.marker and not running and cfg.method ~= "Tool" and cfg.method ~= "Jump" and i <= cfg.targets
 		end
@@ -1581,7 +1577,7 @@ feature("Autoclick", function()
 		win.Visible, mini.Visible, openBtn.Visible = false, true, true
 		paint()
 	end)
-	draggable(mini, mini, function() toggleRun() end) -- tap = start/stop, drag = alih
+	draggable(mini, mini, function() toggleRun() end) -- tap = start/stop, drag = move
 	draggable(openBtn, openBtn, function()
 		win.Visible, mini.Visible, openBtn.Visible = true, false, false
 		paint()
@@ -1604,7 +1600,7 @@ feature("Autoclick", function()
 		paint()
 	end)
 
-	-- butang dalam hub
+	-- button inside the hub
 	local hubBtn = cheatButton("Open Autoclick", 0, blue)
 	ui.clicker = hubBtn
 	press(hubBtn, function()
@@ -1620,7 +1616,7 @@ feature("Autoclick", function()
 		hubBtn.BackgroundColor3 = running and green or blue
 	end)
 
-	-- Simpan setting ikut game
+	-- Save settings per game
 	local FILE = "AutoClickPro_" .. game.PlaceId .. ".json"
 	local canSave = writefile and readfile and isfile
 	if canSave then
@@ -1670,7 +1666,7 @@ feature("Extras", function()
 		end
 	end
 
-	-- Small notifications (top right)
+	-- Small notifications (bottom right)
 	local holder = Instance.new("Frame")
 	holder.AnchorPoint = Vector2.new(1, 1)
 	holder.Position = UDim2.new(1, -8, 1, -8)
@@ -1700,9 +1696,9 @@ feature("Extras", function()
 		local ok, isFriend = pcall(function() return me:IsFriendsWith(p.UserId) end)
 		if ok and isFriend then notify(message .. p.DisplayName) end
 	end
-	connect(Players.PlayerAdded, function(p) checkFriend(p, "Kawan masuk: ") end)
+	connect(Players.PlayerAdded, function(p) checkFriend(p, "Friend joined: ") end)
 	task.spawn(function()
-		for _, p in ipairs(Players:GetPlayers()) do checkFriend(p, "Kawan ada di sini: ") end
+		for _, p in ipairs(Players:GetPlayers()) do checkFriend(p, "Friend is here: ") end
 	end)
 
 	-- Buttons
@@ -1721,7 +1717,6 @@ feature("Extras", function()
 		end)
 		ui[key == "rejoin" and "autoRejoin" or key] = b
 	end
-	section(panel, "EXTRAS", 15)
 
 	-- Benchmark: default graphics vs Low preset
 	local testing = false
@@ -1741,18 +1736,18 @@ feature("Extras", function()
 	ui.bench = benchBtn
 	press(benchBtn, function()
 		if testing or afk or busy then
-			notify("Tunggu sekejap atau matikan AFK")
+			notify("Wait a moment or turn off AFK")
 			return
 		end
 		testing = true
 		local old, summary = hub.preset(), nil
 		if hub.usePreset("Default") then
 			uncap()
-			notify("Uji tanpa boost (5s)")
+			notify("Testing without boost (5s)")
 			local before = measure()
 			if alive and hub.usePreset("Low") then
 				uncap()
-				notify("Uji preset Low (5s)")
+				notify("Testing Low preset (5s)")
 				local after = measure()
 				summary = ("FPS: %d > %d"):format(before, after)
 				notify(summary)
@@ -1833,7 +1828,7 @@ feature("Extras", function()
 			})
 			local function paintRow()
 				local on = extra.keep[name] == true
-				b.Text = (on and "KEKAL: " or "") .. name
+				b.Text = (on and "KEPT: " or "") .. name
 				b.BackgroundColor3 = on and green or blue
 			end
 			paintRow()
@@ -1843,7 +1838,7 @@ feature("Extras", function()
 				paintRow()
 			end)
 		end
-		if #names == 0 then notify("Tiada effect dijumpai") end
+		if #names == 0 then notify("No effects found") end
 	end
 
 	local wlBtn = button("Effect Whitelist", 17, blue)
@@ -1867,7 +1862,7 @@ feature("Extras", function()
 	ui.cap = capBtn
 	press(capBtn, function()
 		if not setfpscap then
-			notify("Executor tak sokong FPS cap")
+			notify("Executor does not support FPS cap")
 			return
 		end
 		extra.cap = nextCap[extra.cap] or 0
@@ -1896,7 +1891,7 @@ feature("Extras", function()
 			end
 			if slow >= 10 and alive then
 				slow = 0
-				if hub.usePreset("Low") then notify("FPS rendah: preset Low dihidupkan") end
+				if hub.usePreset("Low") then notify("Low FPS: Low preset enabled") end
 			end
 		end
 	end)
@@ -1923,7 +1918,7 @@ feature("Extras", function()
 			local ok, kind = pcall(function() return GuiService:GetErrorType().Name end)
 			if ok and kind:find("Teleport") then return end
 			rejoining = true
-			notify("Disconnect: rejoin dalam 5 saat")
+			notify("Disconnected: rejoining in 5 seconds")
 			task.wait(5)
 			if alive and extra.rejoin then
 				pcall(function() TeleportService:Teleport(game.PlaceId, me) end)
@@ -1959,15 +1954,15 @@ feature("Extras", function()
 		shutdown()
 	end)
 
-	notify("AntiLag Hub v3.8 sedia")
+	notify("AntiLag Hub v4.0 ready")
 end)
 
--- Memory Guard: buang effect/texture baru sebelum bertimbun, dan fix memory leak
+-- Memory Guard: remove new effects/textures before they pile up, and fix memory leaks
 feature("MemoryGuard", function()
 	local render
 	pcall(function() render = settings().Rendering end)
 
-	-- lepaskan objek yang game dah buang (sebelum ini "saved" pegang terus)
+	-- release objects the game already removed ("saved" used to keep holding them)
 	local function prune()
 		for obj, props in pairs(saved) do
 			local anchor = props.Parent or obj
@@ -1988,7 +1983,7 @@ feature("MemoryGuard", function()
 		end
 	end
 
-	-- maksimum 1 ms setiap frame
+	-- at most 1 ms per frame
 	connect(RunService.Heartbeat, function()
 		local t = os.clock()
 		while #pending > 0 and os.clock() - t < 0.001 do
@@ -2022,7 +2017,7 @@ feature("MemoryGuard", function()
 			if on then
 				run(function()
 					each(trim)
-					result.Text = "Memory Guard aktif"
+					result.Text = "Memory Guard active"
 				end)
 			end
 		end)
@@ -2031,7 +2026,7 @@ feature("MemoryGuard", function()
 	task.spawn(function()
 		while alive do
 			task.wait(5)
-			if not afk then prune() end -- AFK sorok player sementara
+			if not afk then prune() end -- AFK hides players temporarily
 			if on then
 				setToggle(ui.guard, ("Guard %+dMB"):format(memory() - base), true)
 			end
@@ -2039,7 +2034,7 @@ feature("MemoryGuard", function()
 	end)
 end)
 
--- X-Ray: dinding jadi lut sinar (skrin anda sahaja)
+-- X-Ray: see-through walls (your screen only)
 feature("XRay", function()
 	local on, link = false, nil
 
@@ -2085,7 +2080,7 @@ end)
 feature("Minimap", function()
 	local SIZE, ranges, pick = 150, {100, 250, 600}, 2
 	local R = SIZE / 2
-	local MODES, mode = {"Keduanya", "Lawan", "Team"}, 1
+	local MODES, mode = {"Both", "Enemy", "Team"}, 1
 	local MATE, ENEMY = Color3.fromRGB(80, 170, 255), Color3.fromRGB(255, 82, 96)
 	local FRIEND, CYAN = Color3.fromRGB(85, 255, 136), Color3.fromRGB(0, 220, 255)
 	local MONSTER, NPC = Color3.fromRGB(255, 140, 40), Color3.fromRGB(255, 214, 74)
@@ -2095,7 +2090,7 @@ feature("Minimap", function()
 		for w in list:gmatch("%S+") do t[w] = true end
 		return t
 	end
-	-- kalau ada monster tak dikesan, tambah namanya di sini (huruf kecil)
+	-- if a monster is not detected, add its name here (lowercase)
 	local MONSTER_WORDS = words([[monster enemy killer murderer ghost hantu zombie infected
 		entity demon creature beast boss mob rush ambush seek seeker figure screech piggy
 		granny rake slender jeff clown nightmare hunter a60 a120]])
@@ -2167,7 +2162,7 @@ feature("Minimap", function()
 	info.Position = UDim2.fromScale(0.5, 1)
 	ring(info, accent, 1, 0.3)
 
-	-- senarai ancaman terdekat (bawah skrin)
+	-- list of nearest threats (bottom of screen)
 	local alertBox = make("TextLabel", gui, {
 		AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -90),
 		Size = UDim2.fromOffset(300, 25), BackgroundColor3 = dark,
@@ -2178,12 +2173,12 @@ feature("Minimap", function()
 
 	local function nextRange()
 		pick = pick % #ranges + 1
-		if ui.mapRange then ui.mapRange.Text = "Jarak: " .. ranges[pick] .. " studs" end
+		if ui.mapRange then ui.mapRange.Text = "Range: " .. ranges[pick] .. " studs" end
 	end
-	draggable(map, map, nextRange) -- tap = tukar jarak
+	draggable(map, map, nextRange) -- tap = change range
 
 	local dots, friends = {}, {}
-	-- pulangkan: kawan/team?, satu team?
+	-- returns: friend/team?, same team?
 	local function side(p)
 		if friends[p] == nil then
 			friends[p] = false
@@ -2199,7 +2194,7 @@ feature("Minimap", function()
 
 	local scanOn, found, links, threats = false, {}, {}, {}
 
-	-- player yang jadi monster/killer: ikut nama team atau senjata dipegang
+	-- a player who is the monster/killer: by team name or held weapon
 	local function isKiller(p, friendly)
 		if not scanOn or friendly then return false end
 		if p.Team and hit(p.Team.Name, MONSTER_WORDS) then return true end
@@ -2225,7 +2220,7 @@ feature("Minimap", function()
 		if not (hum or named) then return end
 		local part = partOf(m)
 		if not part then return end
-		-- tanpa Humanoid: hanya dikira bila ia bergerak (elak prop)
+		-- without a Humanoid: only counted when it moves (skips props)
 		found[m] = {named = named, still = not hum, start = part.Position}
 	end
 
@@ -2278,7 +2273,7 @@ feature("Minimap", function()
 				end
 				if i <= 3 then
 					lines[i] = ("%s | %s | %d studs%s"):format(t.kind, t.name, math.floor(t.d),
-						t.chase and " | MENGEJAR" or "")
+						t.chase and " | CHASING" or "")
 				end
 			end
 			alertBox.Visible = #lines > 0
@@ -2328,7 +2323,7 @@ feature("Minimap", function()
 			if p ~= me then
 				local d, root = dot(p), rootOf(p)
 				local friendly, mate = side(p)
-				local show = root ~= nil and (MODES[mode] == "Keduanya" or (MODES[mode] == "Team") == friendly)
+				local show = root ~= nil and (MODES[mode] == "Both" or (MODES[mode] == "Team") == friendly)
 				d.frame.Visible = show
 				if show then
 					local v = screen(root.Position - mine.Position) / range * (R - 10)
@@ -2359,7 +2354,7 @@ feature("Minimap", function()
 			end
 		end
 
-		-- monster (!) dan NPC (titik kuning)
+		-- monsters (!) and NPCs (yellow dot)
 		local used = 0
 		for _, t in ipairs(threats) do
 			if t.part and t.part.Parent and used < 30 then
@@ -2399,10 +2394,10 @@ feature("Minimap", function()
 		setToggle(ui.minimap, "Minimap", map.Visible)
 	end)
 
-	ui.mapRange = item("TextButton", 32, "Jarak: " .. ranges[pick] .. " studs", blue)
+	ui.mapRange = item("TextButton", 32, "Range: " .. ranges[pick] .. " studs", blue)
 	press(ui.mapRange, nextRange)
 
-	ui.mapFilter = item("TextButton", 32, "Map: Keduanya", blue)
+	ui.mapFilter = item("TextButton", 32, "Map: Both", blue)
 	press(ui.mapFilter, function()
 		mode = mode % #MODES + 1
 		ui.mapFilter.Text = "Map: " .. MODES[mode]
@@ -2431,9 +2426,9 @@ feature("Minimap", function()
 	end)
 end)
 
--- Emote FE (orang lain nampak): emote Roblox + emote pada avatar anda
+-- Emote FE (others can see): Roblox emotes + emotes on your avatar
 feature("Emote", function()
-	-- {label, nama dalam script Animate, ID R15, ID R6, ulang}
+	-- {label, name in the Animate script, R15 ID, R6 ID, looped}
 	local DEFAULTS = {
 		{"Wave", "wave", 507770239, 128777973},
 		{"Point", "point", 507770453, 128853357},
@@ -2500,7 +2495,7 @@ feature("Emote", function()
 		if ok and done then
 			track = got
 		else
-			result.Text = "Emote tak boleh dimainkan (berdiri diam dulu)"
+			result.Text = "Cannot play this emote (stand still first)"
 		end
 	end
 
@@ -2568,13 +2563,13 @@ feature("Emote", function()
 	end
 end)
 
--- Fake Lag: karakter tersekat sekejap lalu "lompat" ke depan (ping tak disentuh)
+-- Fake Lag: the character freezes briefly then "jumps" forward (ping is not touched)
 feature("FakeLag", function()
-	-- {nama, tahan min, tahan max, jeda min, jeda max} dalam saat
+	-- {name, hold min, hold max, gap min, gap max} in seconds
 	local LEVELS = {
-		{"Ringan", 0.15, 0.3, 0.8, 1.6},
-		{"Sederhana", 0.3, 0.6, 0.6, 1.2},
-		{"Teruk", 0.6, 1.1, 0.4, 0.9},
+		{"Light", 0.15, 0.3, 0.8, 1.6},
+		{"Medium", 0.3, 0.6, 0.6, 1.2},
+		{"Heavy", 0.6, 1.1, 0.4, 0.9},
 	}
 	local on, level, timer = false, 2, 0
 	local frozen, offset = nil, Vector3.zero
@@ -2592,11 +2587,12 @@ feature("FakeLag", function()
 			params.FilterDescendantsInstances = {root.Parent}
 			params.RespectCanCollide = true
 			local hit = workspace:Raycast(root.Position, move, params)
-			if hit then move = move.Unit * math.max(0, hit.Distance - 2) end -- jangan tembus dinding
+			if hit then move = move.Unit * math.max(0, hit.Distance - 2) end -- do not pass through walls
 			root.CFrame += move
 		end
 	end
 
+	local heldAt
 	connect(RunService.Heartbeat, function(dt)
 		if not on then return end
 		local char = me.Character
@@ -2607,6 +2603,12 @@ feature("FakeLag", function()
 		local L = LEVELS[level]
 		timer -= dt
 		if frozen then
+			-- the game teleported you while frozen: keep the new position
+			if (root.Position - heldAt).Magnitude > 8 then
+				thaw(false)
+				timer = between(L[4], L[5])
+				return
+			end
 			offset += hum.MoveDirection * hum.WalkSpeed * dt
 			if timer <= 0 then
 				thaw(true)
@@ -2615,14 +2617,14 @@ feature("FakeLag", function()
 		elseif timer <= 0 and not root.Anchored and not hum.SeatPart
 			and hum.FloorMaterial ~= Enum.Material.Air then
 			root.Anchored = true
-			frozen = root
+			frozen, heldAt = root, root.Position
 			timer = between(L[2], L[3])
 		end
 	end)
 
 	ui.fakeLag = item("TextButton", 32, "", red)
 	setToggle(ui.fakeLag, "Fake Lag", false)
-	ui.lagLevel = item("TextButton", 32, "Tahap Lag: " .. LEVELS[level][1], blue)
+	ui.lagLevel = item("TextButton", 32, "Lag Level: " .. LEVELS[level][1], blue)
 
 	press(ui.fakeLag, function()
 		on = not on
@@ -2631,7 +2633,7 @@ feature("FakeLag", function()
 	end)
 	press(ui.lagLevel, function()
 		level = level % #LEVELS + 1
-		ui.lagLevel.Text = "Tahap Lag: " .. LEVELS[level][1]
+		ui.lagLevel.Text = "Lag Level: " .. LEVELS[level][1]
 	end)
 
 	local previous = env.AntiLagHub
@@ -2642,17 +2644,17 @@ feature("FakeLag", function()
 	end
 end)
 
--- Anti Fling Pro: batalkan lontaran hacker tanpa buat awak stuck
+-- Anti Fling v2: stops physics flings without blocking game teleports
 feature("AntiFling", function()
-	if env.AntiFlingPro then pcall(env.AntiFlingPro) env.AntiFlingPro = nil end -- tutup versi berasingan
+	if env.AntiFlingPro then pcall(env.AntiFlingPro) env.AntiFlingPro = nil end -- close the standalone version
 
 	local on, blocked, attackUntil = false, 0, 0
-	local changed = {} -- part yang collision dimatikan
-	local safe, last
+	local changed = {} -- [part] = time when its collision is restored
+	local safe, last, lastSpeed = nil, nil, 0
 	local stateHum, wasFall, wasRagdoll
 	local FALL, RAGDOLL = Enum.HumanoidStateType.FallingDown, Enum.HumanoidStateType.Ragdoll
 
-	-- pulangkan state humanoid macam asal
+	-- restore the original humanoid states
 	local function unguard()
 		if stateHum and stateHum.Parent then
 			stateHum:SetStateEnabled(FALL, wasFall)
@@ -2661,7 +2663,7 @@ feature("AntiFling", function()
 		stateHum = nil
 	end
 
-	-- character tak boleh tumbang / ragdoll
+	-- the character cannot fall over / ragdoll
 	local function guard(hum)
 		unguard()
 		stateHum = hum
@@ -2670,19 +2672,26 @@ feature("AntiFling", function()
 		hum:SetStateEnabled(RAGDOLL, false)
 	end
 
+	-- drop every remembered position, so we never pull you back to an old place
+	local function forget()
+		safe, last, lastSpeed, attackUntil = nil, nil, 0, 0
+	end
+
 	local function restoreParts()
 		for part in pairs(changed) do
 			if part.Parent then part.CanCollide = true end
 		end
 		table.clear(changed)
-		safe, last = nil, nil
+		forget()
 		unguard()
 	end
 
 	local function ghost(part)
 		if part.CanCollide then
-			changed[part] = true
 			part.CanCollide = false
+			changed[part] = os.clock() + 1
+		elseif changed[part] then
+			changed[part] = os.clock() + 1
 		end
 	end
 
@@ -2691,7 +2700,7 @@ feature("AntiFling", function()
 		setToggle(ui.antiFling, label, on)
 	end
 
-	-- sebelum physics: tembuskan player lain dan part liar
+	-- before physics: pass through other players and dangerous loose parts
 	local params = OverlapParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	connect(RunService.Stepped, function()
@@ -2705,32 +2714,41 @@ feature("AntiFling", function()
 			end
 		end
 
-		-- part liar yang laju / berpusing dekat awak (part fling)
 		local char = me.Character
 		local root = char and char:FindFirstChild("HumanoidRootPart")
-		if not root then return end
-		params.FilterDescendantsInstances = {char}
-		for _, part in ipairs(workspace:GetPartBoundsInRadius(root.Position, 30, params)) do
-			if not part.Anchored and part.AssemblyRootPart ~= root.AssemblyRootPart
-				and (part.AssemblyLinearVelocity.Magnitude > 100
-					or part.AssemblyAngularVelocity.Magnitude > 30) then
-				ghost(part)
+		if root then
+			params.FilterDescendantsInstances = {char}
+			for _, part in ipairs(workspace:GetPartBoundsInRadius(root.Position, 20, params)) do
+				if not part.Anchored and part.AssemblyRootPart ~= root.AssemblyRootPart
+					and (part.AssemblyLinearVelocity.Magnitude > 150
+						or part.AssemblyAngularVelocity.Magnitude > 60) then
+					ghost(part)
+				end
+			end
+		end
+
+		-- give collision back once the danger is gone, so floors and platforms stay solid
+		local now = os.clock()
+		for part, untilTime in pairs(changed) do
+			if now > untilTime then
+				changed[part] = nil
+				if part.Parent then part.CanCollide = true end
 			end
 		end
 	end)
 
-	-- lepas physics: batalkan lontaran, tapi awak masih boleh jalan
-	connect(RunService.Heartbeat, function()
+	-- after physics: cancel the fling, you can still walk
+	connect(RunService.Heartbeat, function(dt)
 		if not on then return end
 		local char = me.Character
 		local root = char and char:FindFirstChild("HumanoidRootPart")
 		local hum = char and char:FindFirstChildOfClass("Humanoid")
-		if not (root and hum) or hum.Health <= 0 then return end
+		if not (root and hum) or hum.Health <= 0 then forget() return end
 		if hum ~= stateHum then
-			guard(hum)
-			safe, last = nil, nil
+			guard(hum) -- new character (respawn / new round)
+			forget()
 		end
-		if root.Anchored then -- contoh: Fake Lag
+		if root.Anchored then -- e.g. Fake Lag, or the game is holding you
 			last = nil
 			return
 		end
@@ -2738,32 +2756,41 @@ feature("AntiFling", function()
 		local now = os.clock()
 		local v = root.AssemblyLinearVelocity
 		local spin = root.AssemblyAngularVelocity.Magnitude
+		local speed = v.Magnitude
+
+		-- a jump that your speed cannot explain is a game teleport: always accept it
+		if last and (root.Position - last.Position).Magnitude > math.max(speed, lastSpeed) * dt * 2 + 8 then
+			forget()
+		end
+		lastSpeed = speed
 
 		if hum.SeatPart then
 			last = nil
-			if spin > 50 or v.Magnitude > 600 then -- dipaksa duduk lalu dilontar
+			if spin > 50 or speed > 800 then -- forced into a seat, then launched
 				hum.Sit = false
 				hum:ChangeState(Enum.HumanoidStateType.Jumping)
 			end
 			return
 		end
 
+		-- high limits, so launch pads and speed boosts from the game still work
 		local flat = Vector3.new(v.X, 0, v.Z).Magnitude
-		local attacked = flat > math.max(150, hum.WalkSpeed * 3)
-			or v.Y > math.max(150, hum.JumpPower * 2.5)
+		local attacked = spin > 50
+			or flat > math.max(250, hum.WalkSpeed * 4)
+			or v.Y > math.max(250, hum.JumpPower * 3)
 			or v.Y < -500
-			or spin > 50
 
 		if attacked then
 			if now > attackUntil then
 				blocked += 1
 				paint()
-				result.Text = "Anti Fling: serangan dihalang"
+				result.Text = "Anti Fling: attack blocked"
 			end
 			attackUntil = now + 1.5
 			local move = hum.MoveDirection * hum.WalkSpeed
 			root.AssemblyAngularVelocity = Vector3.zero
 			root.AssemblyLinearVelocity = Vector3.new(move.X, math.clamp(v.Y, -50, 50), move.Z)
+			lastSpeed = root.AssemblyLinearVelocity.Magnitude
 			local state = hum:GetState()
 			if state == FALL or state == RAGDOLL or state == Enum.HumanoidStateType.PlatformStanding then
 				hum.PlatformStand = false
@@ -2771,14 +2798,17 @@ feature("AntiFling", function()
 			end
 		end
 
-		if safe and root.Position.Y < workspace.FallenPartsDestroyHeight + 50 then
-			root.CFrame = safe -- selamatkan daripada jatuh ke void
+		-- void rescue only right after an attack, so normal falls and round resets still work
+		local recent = attackUntil > 0 and now < attackUntil + 4
+		if safe and recent and root.Position.Y < workspace.FallenPartsDestroyHeight + 50 then
+			root.CFrame = safe
 			root.AssemblyLinearVelocity = Vector3.zero
-		elseif now < attackUntil and last and (root.Position - last.Position).Magnitude > 15 then
-			root.CFrame = last -- tercampak: balik ke posisi frame sebelum
+			last = safe
+		elseif attacked and last and (root.Position - last.Position).Magnitude > 3 then
+			root.CFrame = last -- undo only the movement caused by the fling itself
 		else
 			last = root.CFrame
-			if hum.FloorMaterial ~= Enum.Material.Air and not attacked then
+			if not attacked and hum.FloorMaterial ~= Enum.Material.Air then
 				safe = root.CFrame
 			end
 		end
@@ -2792,16 +2822,6 @@ feature("AntiFling", function()
 		paint()
 	end)
 
-	-- buang rekod part yang dah hilang supaya memory tak bertimbun
-	task.spawn(function()
-		while alive do
-			task.wait(10)
-			for part in pairs(changed) do
-				if not part:IsDescendantOf(game) then changed[part] = nil end
-			end
-		end
-	end)
-
 	local previous = env.AntiLagHub
 	env.AntiLagHub = function()
 		on = false
@@ -2810,7 +2830,7 @@ feature("AntiFling", function()
 	end
 end)
 
--- WASD Mode: joystick & jump macam biasa, sistemnya keyboard (W A S D + Space)
+-- WASD Mode: joystick & jump as usual, but driven by the keyboard (W A S D + Space)
 feature("WASD", function()
 	local HttpService = game:GetService("HttpService")
 	local VIM
@@ -2829,7 +2849,7 @@ feature("WASD", function()
 	local padGui = Instance.new("ScreenGui")
 	padGui.Name, padGui.ResetOnSpawn, padGui.Enabled = "AntiLagWASD", false, false
 	padGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-	padGui.DisplayOrder = 998 -- bawah hub, supaya tak tutup menu
+	padGui.DisplayOrder = 998 -- below the hub, so it does not cover the menu
 	padGui.Parent = gui.Parent
 
 	local function circle(parent, size, position, alpha)
@@ -2844,7 +2864,7 @@ feature("WASD", function()
 			or i.UserInputType == Enum.UserInputType.MouseButton1
 	end
 
-	-- Roblox sorok joystick asal bila keyboard dikesan, jadi kita salin rupanya
+	-- Roblox hides the default joystick when a keyboard is detected, so we copy its look
 	local function build()
 		padGui:ClearAllChildren()
 		stickTouch = nil
@@ -2862,7 +2882,7 @@ feature("WASD", function()
 		local small = math.min(screen.X, screen.Y) <= 500
 		local s = small and 70 or 120
 
-		-- joystick classic
+		-- classic joystick
 		local native = nativeFrame and nativeFrame:FindFirstChild("ThumbstickFrame")
 		if native and native:FindFirstChild("StickImage") then
 			base = native:Clone()
@@ -2885,14 +2905,14 @@ feature("WASD", function()
 		local area = make("TextButton", padGui, {
 			AnchorPoint = Vector2.new(0.5, 0.5),
 			Position = base.Position + UDim2.fromOffset(w / 2, h / 2),
-			Size = UDim2.fromOffset(w * 2.2, h * 2.2), -- senang capai ibu jari
+			Size = UDim2.fromOffset(w * 2.2, h * 2.2), -- easy to reach with your thumb
 			BackgroundTransparency = 1, Text = "", ZIndex = 5,
 		})
 		connect(area.InputBegan, function(i)
 			if isPointer(i) and not stickTouch then stickTouch = i end
 		end)
 
-		-- butang jump
+		-- jump button
 		local nativeJump = nativeFrame and nativeFrame:FindFirstChild("JumpButton")
 		if nativeJump then
 			jumpArt = nativeJump:Clone()
@@ -2919,7 +2939,7 @@ feature("WASD", function()
 			or i.UserInputState == Enum.UserInputState.Cancel
 	end
 
-	-- key keyboard sebenar
+	-- real keyboard keys
 	local function sendKeys(held)
 		for _, name in ipairs({"W", "A", "S", "D", "Space"}) do
 			local down = held[name] == true
@@ -2928,12 +2948,12 @@ feature("WASD", function()
 				local ok = VIM and pcall(function()
 					VIM:SendKeyEvent(down, Enum.KeyCode[name], false, game)
 				end)
-				if not ok then result.Text = "Delta tak sokong key sebenar" end
+				if not ok then result.Text = "Delta does not support real keys" end
 			end
 		end
 	end
 
-	-- arah jalan dipasang dua kali setiap frame supaya tak tersentak
+	-- walk direction is applied twice per frame so it does not stutter
 	local function apply()
 		if not active then return end
 		local hum = me.Character and me.Character:FindFirstChildOfClass("Humanoid")
@@ -2959,7 +2979,7 @@ feature("WASD", function()
 				- (base.AbsolutePosition + base.AbsoluteSize / 2)
 			if d.Magnitude > radius then d = d.Unit * radius end
 		end
-		-- knob ikut jari terus, dan balik ke tengah dengan lembut
+		-- the knob follows your finger, and returns to center smoothly
 		knobOffset = stickTouch and d or knobOffset:Lerp(Vector2.zero, math.min(1, dt * 18))
 		knob.Position = knobHome + UDim2.fromOffset(knobOffset.X, knobOffset.Y)
 
@@ -2972,7 +2992,7 @@ feature("WASD", function()
 			held, d = {}, Vector2.zero
 		end
 
-		-- had masuk dan keluar berbeza, supaya key tak hidup-mati di sempadan
+		-- different on/off limits, so keys do not flicker at the edge
 		pushing = d.Magnitude / radius > (pushing and 0.12 or 0.18)
 		local u = pushing and d.Unit or Vector2.zero
 		held.W = u.Y < -(sent.W and 0.3 or 0.42)
@@ -2982,7 +3002,7 @@ feature("WASD", function()
 		sendKeys(held)
 		jumping = held.Space == true
 
-		-- character ikut arah jari 360 darjah, belok dengan licin
+		-- the character follows your finger 360 degrees, with smooth turns
 		local want = Vector3.new(u.X, 0, u.Y)
 		if not pushing then
 			moveDir = Vector3.zero
@@ -2995,7 +3015,7 @@ feature("WASD", function()
 
 		local hum = me.Character and me.Character:FindFirstChildOfClass("Humanoid")
 		local seat = hum and hum.SeatPart
-		if seat and seat:IsA("VehicleSeat") then -- boleh bawa kereta juga
+		if seat and seat:IsA("VehicleSeat") then -- you can drive cars too
 			local forward = (held.W and 1 or 0) - (held.S and 1 or 0)
 			local side = (held.D and 1 or 0) - (held.A and 1 or 0)
 			seat.ThrottleFloat, seat.SteerFloat = forward, side
@@ -3033,7 +3053,7 @@ feature("WASD", function()
 		if nativeFrame then nativeFrame.Visible = true end
 	end
 
-	-- susun semula bila skrin dipusing
+	-- rebuild when the screen rotates
 	connect(gui:GetPropertyChangedSignal("AbsoluteSize"), function()
 		task.delay(0.3, function()
 			if active and alive and not stickTouch and not next(jumps) then build() end
@@ -3104,14 +3124,14 @@ feature("Spectate", function()
 	local info = label(mini, {Position = UDim2.fromOffset(8, 154), Size = UDim2.fromOffset(204, 18),
 		BackgroundColor3 = dark, BackgroundTransparency = 0.3, ZIndex = 3})
 
-	-- Bar kawalan fullscreen
+	-- Fullscreen control bar
 	local fsBar = make("Frame", gui, {AnchorPoint = Vector2.new(0.5, 0),
 		Position = UDim2.new(0.5, 0, 0, 30), Size = UDim2.fromOffset(340, 38),
 		BackgroundColor3 = dark, BackgroundTransparency = 0.25, Visible = false, ZIndex = 5})
 	local fsText = label(fsBar, {Position = UDim2.fromOffset(40, 3), Size = UDim2.fromOffset(178, 32),
 		TextTruncate = Enum.TextTruncate.AtEnd})
 
-	-- Salinan untuk mini window
+	-- Copies for the mini window
 	local function strip(part)
 		local ok, copy = pcall(part.Clone, part)
 		if not (ok and copy) then return nil end
@@ -3136,14 +3156,14 @@ feature("Spectate", function()
 		scene, center, npcs, npcAt = nil, nil, {}, 0
 	end
 
-	-- model NPC (bukan sebahagian map)
+	-- NPC models (not part of the map)
 	local function isActor(m)
 		return m ~= nil and (m:FindFirstChildOfClass("Humanoid") ~= nil
 			or m:FindFirstChildOfClass("AnimationController") ~= nil)
 			and #m:GetDescendants() <= 300
 	end
 
-	-- salinan hidup untuk seorang player / NPC
+	-- live copy of one player / NPC
 	local function buildActor(char)
 		local model, links = Instance.new("Model"), {}
 		local hum = Instance.new("Humanoid")
@@ -3171,7 +3191,7 @@ feature("Spectate", function()
 		return {model = model, links = links, count = #char:GetChildren()}
 	end
 
-	-- player + NPC dalam 60 studs dari target (max 15 paling dekat)
+	-- players + NPCs within 60 studs of the target (max 15 closest)
 	local function updateActors(target, pos)
 		if os.clock() - npcAt > 1.5 then
 			npcAt, npcs = os.clock(), {}
@@ -3213,7 +3233,7 @@ feature("Spectate", function()
 		end
 	end
 
-	-- map sekeliling (max 300 part, dibina sikit-sikit supaya tak lag)
+	-- surrounding map (max 300 parts, built gradually to avoid lag)
 	local function buildScene(pos)
 		token += 1
 		local mine = token
@@ -3251,7 +3271,7 @@ feature("Spectate", function()
 		end)
 	end
 
-	-- Kamera
+	-- Camera
 	local function orbit(root, dt)
 		local target = root.Position + Vector3.new(0, 2, 0)
 		if not smooth or (smooth - target).Magnitude > 30 then smooth = target end
@@ -3299,7 +3319,7 @@ feature("Spectate", function()
 		local name = streaming and "Player" or viewing.DisplayName
 		local hum = viewing.Character and viewing.Character:FindFirstChildOfClass("Humanoid")
 		local root, my = rootOf(viewing), rootOf(me)
-		local text = "Tak dimuatkan (terlalu jauh)"
+		local text = "Not loaded (too far)"
 		if root then
 			text = hum and ("HP %d"):format(hum.Health) or "HP -"
 			if my then
@@ -3310,13 +3330,13 @@ feature("Spectate", function()
 		fsText.Text = name .. "\n" .. text
 	end
 
-	-- ganti fungsi tengok player yang lama
+	-- replace the old "view player" function
 	look = function(p)
 		local root = rootOf(p)
 		if not root then return false end
 		if viewing == p then return true end
 		viewing, smooth = p, nil
-		yaw = select(2, root.CFrame:ToOrientation()) -- mula dari belakang player
+		yaw = select(2, root.CFrame:ToOrientation()) -- start from behind the player
 		clearMini()
 		if not full then mini.Visible = true end
 		describe()
@@ -3343,7 +3363,7 @@ feature("Spectate", function()
 
 	local function zoom(value) dist = math.clamp(value, 4, 200) end
 
-	-- Butang
+	-- Buttons
 	btn(mini, "FULL", 140, 4, 44, accent, function() setFull(true) end)
 	btn(mini, "X", 188, 4, 28, red, function() stopView() end)
 	btn(mini, "◀", 4, 178, 50, blue, function() step(-1) end)
@@ -3355,7 +3375,7 @@ feature("Spectate", function()
 	btn(fsBar, "Mini", 260, 4, 40, accent, function() setFull(false) end)
 	btn(fsBar, "X", 303, 4, 34, red, function() stopView() end)
 
-	-- Drag untuk pusing, pinch / scroll untuk zoom
+	-- Drag to rotate, pinch / scroll to zoom
 	connect(pad.InputBegan, function(i)
 		if i.UserInputType == Touch or i.UserInputType == Mouse then
 			drag, lastPos = i, i.Position
@@ -3436,64 +3456,330 @@ feature("Spectate", function()
 	end
 end)
 
+-- Game Scripts: run scripts from GitHub links (from GAME_SCRIPTS or added in the hub)
+feature("Games", function()
+	local HttpService = game:GetService("HttpService")
+	local FILE = "AntiLagHub_games.json" -- one list, shared by every game
+	local added = {} -- {{game = "...", scripts = {{name = "...", url = "..."}}}}
+	local open, form, filterText = {}, nil, ""
+
+	pcall(function()
+		if not isfile(FILE) then return end
+		for _, g in ipairs(HttpService:JSONDecode(readfile(FILE))) do
+			if type(g.game) == "string" and type(g.scripts) == "table" then
+				table.insert(added, g)
+			end
+		end
+	end)
+
+	local function say(text) result.Text = text end
+
+	local function save()
+		local ok = writefile and pcall(function() writefile(FILE, HttpService:JSONEncode(added)) end)
+		if not ok then say("This executor cannot save your list") end
+	end
+
+	-- GitHub links only; normal file links are turned into raw links
+	local function rawUrl(url)
+		url = tostring(url or ""):gsub("%s", "")
+		local user, repo, kind, path = url:match("^https://github%.com/([^/]+)/([^/]+)/(%a+)/([^?#]+)")
+		if user and (kind == "blob" or kind == "raw") then
+			return ("https://raw.githubusercontent.com/%s/%s/%s"):format(user, repo, path)
+		end
+		if url:match("^https://raw%.githubusercontent%.com/.")
+			or url:match("^https://gist%.githubusercontent%.com/.") then
+			return url
+		end
+		return nil
+	end
+
+	local function runScript(name, url)
+		local link = rawUrl(url)
+		if not link then say("Only GitHub file links work") return end
+		if not loadstring then say("This executor has no loadstring") return end
+		say("Loading " .. name .. "...")
+		task.spawn(function()
+			local ok, source = pcall(function() return game:HttpGet(link) end)
+			if not ok or source == "404: Not Found" then say("Download failed: check the link") return end
+			local fn, problem = loadstring(source)
+			if not fn then
+				say(name .. ": script has a code error")
+				warn(problem)
+				return
+			end
+			say(name .. " started")
+			local ran, message = pcall(fn)
+			if not ran then
+				say(name .. " stopped with an error")
+				warn(message)
+			end
+		end)
+	end
+
+	-- code list + saved list, joined by game name
+	local function merged()
+		local list, byName = {}, {}
+		local function add(source, mine)
+			for _, g in ipairs(source) do
+				local name = tostring(g.game or "")
+				if name ~= "" then
+					local key = name:lower()
+					local entry = byName[key]
+					if not entry then
+						entry = {name = name, key = key, scripts = {}}
+						byName[key] = entry
+						table.insert(list, entry)
+					end
+					if mine then entry.saved = g end
+					for _, sc in ipairs(g.scripts or {}) do
+						table.insert(entry.scripts, {name = tostring(sc.name), url = tostring(sc.url),
+							owner = mine and g or nil, data = sc})
+					end
+				end
+			end
+		end
+		add(GAME_SCRIPTS, false)
+		add(added, true)
+		return list
+	end
+
+	local page = make("ScrollingFrame", window, {
+		Visible = false, BackgroundTransparency = 1, CanvasSize = UDim2.new(),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollingDirection = Enum.ScrollingDirection.Y,
+		ScrollBarThickness = 3, ScrollBarImageColor3 = accent,
+	})
+	make("UIListLayout", page, {Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder})
+	ui.gamePage = page
+
+	local order = 0
+	local function line(height)
+		order += 1
+		return make("Frame", page, {Size = UDim2.new(1, -8, 0, height),
+			BackgroundTransparency = 1, LayoutOrder = order})
+	end
+	local function button(parent, text, color, size, position, fn)
+		local b = make("TextButton", parent, {Text = text, Size = size, Position = position,
+			TextColor3 = white, TextSize = 12, Font = Enum.Font.GothamMedium,
+			TextWrapped = true, BackgroundColor3 = color})
+		b.Activated:Connect(function() beep() fn(b) end)
+		return b
+	end
+
+	-- needs a second tap within 3 seconds
+	local function twoTap(b, question, fn)
+		if b:GetAttribute("Armed") then fn() return end
+		local text = b.Text
+		b:SetAttribute("Armed", true)
+		b.Text = question
+		task.delay(3, function()
+			if b.Parent then
+				b:SetAttribute("Armed", nil)
+				b.Text = text
+			end
+		end)
+	end
+
+	local render
+
+	local function input(placeholder, key)
+		local box = make("TextBox", line(34), {
+			Size = UDim2.fromScale(1, 1), PlaceholderText = placeholder, Text = form[key] or "",
+			ClearTextOnFocus = false, TextColor3 = white, PlaceholderColor3 = muted, TextSize = 12,
+			Font = Enum.Font.Gotham, BackgroundColor3 = Color3.fromRGB(28, 30, 39),
+			TextTruncate = Enum.TextTruncate.AtEnd,
+		})
+		outline(box)
+		box:GetPropertyChangedSignal("Text"):Connect(function()
+			if form then form[key] = box.Text end
+		end)
+	end
+
+	local function saveForm()
+		local name = (form.name or ""):match("^%s*(.-)%s*$")
+		if name == "" then say("Type a name first") return end
+		if not form.game then -- new game
+			for _, g in ipairs(merged()) do
+				if g.key == name:lower() then say("That game is already in the list") return end
+			end
+			table.insert(added, {game = name, scripts = {}})
+			open[name:lower()] = true
+		else -- new script
+			local link = rawUrl(form.url)
+			if not link then say("Paste a GitHub file link") return end
+			local target
+			for _, g in ipairs(added) do
+				if g.game:lower() == form.game.key then target = g end
+			end
+			if not target then
+				target = {game = form.game.name, scripts = {}}
+				table.insert(added, target)
+			end
+			table.insert(target.scripts, {name = name, url = link})
+		end
+		form = nil
+		save()
+		say("Saved")
+		render()
+	end
+
+	local function formButtons()
+		local holder = line(32)
+		button(holder, "Save", accent, UDim2.new(0.5, -3, 1, 0), UDim2.new(), saveForm)
+		button(holder, "Cancel", blue, UDim2.new(0.5, -3, 1, 0), UDim2.new(0.5, 3, 0, 0), function()
+			form = nil
+			render()
+		end)
+	end
+
+	function render()
+		for _, child in ipairs(page:GetChildren()) do
+			if child:IsA("GuiObject") then child:Destroy() end
+		end
+		order = 0
+
+		button(line(34), "+ Add Game", accent, UDim2.fromScale(1, 1), UDim2.new(), function()
+			form = {}
+			render()
+		end)
+		if form and not form.game then
+			input("Game name", "name")
+			formButtons()
+		end
+
+		local shown = 0
+		for _, g in ipairs(merged()) do
+			local match = g.name:lower():find(filterText, 1, true) ~= nil
+			for _, sc in ipairs(g.scripts) do
+				if sc.name:lower():find(filterText, 1, true) then match = true end
+			end
+			if match then
+				shown += 1
+				local expanded = open[g.key] or filterText ~= ""
+				local head = line(38)
+				local title = (expanded and "▼  " or "▶  ") .. g.name .. "  (" .. #g.scripts .. ")"
+				button(head, title, blue, UDim2.new(1, g.saved and -40 or 0, 1, 0), UDim2.new(), function()
+					open[g.key] = not open[g.key]
+					render()
+				end)
+				if g.saved then
+					button(head, "X", red, UDim2.new(0, 34, 1, 0), UDim2.new(1, -34, 0, 0), function(b)
+						twoTap(b, "?", function()
+							table.remove(added, table.find(added, g.saved))
+							save()
+							say("Removed from your list")
+							render()
+						end)
+					end)
+				end
+
+				if expanded then
+					for _, sc in ipairs(g.scripts) do
+						local holder = line(40)
+						local source = (rawUrl(sc.url) or ""):match("githubusercontent%.com/([^/]+/[^/]+)")
+						local text = sc.name .. "\n" .. (source or "invalid link")
+						button(holder, text, Color3.fromRGB(45, 38, 80),
+							UDim2.new(1, sc.owner and -54 or -14, 1, 0), UDim2.fromOffset(14, 0), function(b)
+								twoTap(b, "Tap again to run", function()
+									b:SetAttribute("Armed", nil)
+									b.Text = text
+									runScript(sc.name, sc.url)
+								end)
+							end)
+						if sc.owner then
+							button(holder, "X", red, UDim2.new(0, 34, 1, 0), UDim2.new(1, -34, 0, 0), function(b)
+								twoTap(b, "?", function()
+									table.remove(sc.owner.scripts, table.find(sc.owner.scripts, sc.data))
+									save()
+									say("Script removed")
+									render()
+								end)
+							end)
+						end
+					end
+					if form and form.game and form.game.key == g.key then
+						input("Script name", "name")
+						input("GitHub link", "url")
+						formButtons()
+					else
+						button(line(30), "+ Add Script", blue, UDim2.new(1, -14, 1, 0), UDim2.fromOffset(14, 0), function()
+							form = {game = g}
+							render()
+						end)
+					end
+				end
+			end
+		end
+
+		if shown == 0 then
+			local text = filterText == "" and "No games yet. Tap + Add Game." or "No game or script found"
+			make("TextLabel", line(30), {Size = UDim2.fromScale(1, 1), Text = text, TextColor3 = muted,
+				TextSize = 12, Font = Enum.Font.Gotham, BackgroundTransparency = 1})
+		end
+	end
+
+	-- called by the menu when the Game section opens or the search text changes
+	hub.showGames = function(query)
+		filterText = query:lower()
+		render()
+	end
+end)
+
 -- Search and categories (every feature is still here, just easier to find)
 feature("Menu", function()
 	local groups = {
 		{name = "FPS", items = {
-			{ui.preset, "preset low medium high boost lag fps grafik graphics laju"},
-			{ui.autoPreset, "auto fps preset lag rendah"},
+			{ui.preset, "preset low medium high boost lag fps graphics faster"},
+			{ui.autoPreset, "auto fps preset lag low"},
 			{autoBtn, "auto clear timer fps lag"},
 			{overBtn, "memory limit clear ram fps lag"},
-			{ui.guard, "memory guard cache ram jaga lag"},
-			{scanBtn, "scan map kira effect texture parts"},
-			{clearBtn, "clear effects buang padam memory lag"},
-			{ui.bench, "benchmark test uji fps"},
-			{ui.whitelist, "effect whitelist kekal simpan"},
-			{ui.cap, "fps cap had limit panas bateri"},
-			{infoBtn, "fps bar ping memory info masa jam"},
+			{ui.guard, "memory guard cache ram protect lag"},
+			{scanBtn, "scan map count effect texture parts"},
+			{clearBtn, "clear effects remove delete memory lag"},
+			{ui.bench, "benchmark test fps"},
+			{ui.whitelist, "effect whitelist keep save"},
+			{ui.cap, "fps cap limit heat battery"},
+			{infoBtn, "fps bar ping memory info time clock"},
 		}},
 		{name = "Auto", items = {
-			{afkBtn, "afk mode skrin hitam jimat"},
+			{afkBtn, "afk mode black screen saver"},
 			{ui.antiAfk, "anti afk idle kick"},
-			{ui.clicker, "autoclick auto click tap klik cps target turbo bypass laju"},
+			{ui.clicker, "autoclick auto click tap cps target turbo bypass fast"},
 		}},
 		{name = "Visual", items = {
-			{brightBtn, "anti dark bright terang gelap fog kabus"},
-			{ui.wasd, "wasd keyboard gerak movement button kawalan minecraft"},
-			{ui.stream, "streaming mode nama name hide sorok outfit baju"},
-			{ui.xray, "xray x-ray tembus dinding nampak"},
-			{ui.minimap, "minimap map radar dot player peta jarak filter lawan team musuh kawan monster detector hantu horror killer entity npc kesan"},
-			{ui.emote, "emote dance tari wave gaya animasi fe"},
-			{ui.fakeLag, "fake lag pura freeze tersekat troll"},
+			{brightBtn, "anti dark bright light fog"},
+			{ui.xray, "xray x-ray see through walls"},
+			{ui.minimap, "minimap map radar dot player range filter team enemy friend monster detector ghost horror killer entity npc"},
+		}},
+		{name = "Movement", items = {
+			{ui.wasd, "wasd keyboard movement button controls minecraft"},
+			{ui.antiFling, "anti fling launch protect hacker safety"},
+			{ui.fakeLag, "fake lag freeze stutter troll"},
+		}},
+		{name = "Fun", items = {
+			{ui.stream, "streaming mode name hide outfit clothes avatar"},
+			{ui.emote, "emote dance wave animation fe avatar"},
 		}},
 		{name = "Players", items = {
-			{ui.antiFling, "anti fling tolak campak lontar lindung hacker"},
-			{ui.friend, "friend alert kawan notification"},
-			{stopBtn, "back to my view players camera kamera spectate mini fullscreen"},
-			{countLabel, "players player pemain online view tengok spectate"},
+			{ui.friend, "friend alert notification"},
+			{stopBtn, "back to my view players camera spectate mini fullscreen"},
+			{countLabel, "players player online view watch spectate"},
 		}},
 		{name = "Server", items = {
-			{ui.rejoin, "server rejoin masuk semula"},
-			{ui.few, "server hop fewest players sikit orang"},
-			{ui.many, "server hop most players ramai orang"},
+			{ui.rejoin, "server rejoin"},
+			{ui.few, "server hop fewest players"},
+			{ui.many, "server hop most players"},
 			{ui.autoRejoin, "auto rejoin disconnect server"},
 			{ui.status, "server status"},
 		}},
 	}
 
-	-- buang butang yang tak wujud (kalau modulnya gagal)
+	-- drop buttons that do not exist (when their module failed)
 	for _, group in ipairs(groups) do
 		for i = #group.items, 1, -1 do
 			if not group.items[i][1] then table.remove(group.items, i) end
 		end
 	end
 
-	-- remove the old section titles only
-	for _, page in ipairs({panel, cheat}) do
-		for _, child in ipairs(page:GetChildren()) do
-			if child:IsA("TextLabel") and child.BackgroundTransparency == 1 then child:Destroy() end
-		end
-	end
 	-- the grid below positions everything itself
 	for _, child in ipairs(panel:GetChildren()) do
 		if child:IsA("UIListLayout") or child:IsA("UIPadding") then child:Destroy() end
@@ -3506,7 +3792,7 @@ feature("Menu", function()
 		})
 	end
 
-	local empty = label("Tak jumpa feature")
+	local empty = label("No feature found")
 	for _, group in ipairs(groups) do
 		group.header = label(group.name:upper())
 		for _, entry in ipairs(group.items) do
@@ -3537,7 +3823,7 @@ feature("Menu", function()
 	end
 
 	local box = make("TextBox", window, {
-		PlaceholderText = "🔍 Cari feature...", Text = "", ClearTextOnFocus = false,
+		PlaceholderText = "🔍 Search features...", Text = "", ClearTextOnFocus = false,
 		PlaceholderColor3 = muted, TextColor3 = white, TextSize = 14,
 		Font = Enum.Font.GothamMedium, BackgroundColor3 = Color3.fromRGB(28, 30, 39),
 	})
@@ -3549,8 +3835,11 @@ feature("Menu", function()
 	})
 
 	-- categories on the left
-	local chips = make("Frame", window, {
+	local chips = make("ScrollingFrame", window, {
 		Position = UDim2.fromOffset(8, TOP), BackgroundTransparency = 1,
+		CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ScrollingDirection = Enum.ScrollingDirection.Y, ScrollBarThickness = 3,
+		ScrollBarImageColor3 = accent,
 	})
 	make("UIListLayout", chips, {Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder})
 
@@ -3584,7 +3873,7 @@ feature("Menu", function()
 		return list
 	end
 
-	-- feature yang ada setting sendiri
+	-- features with their own settings
 	local drops, isKid = {}, {}
 
 	local function layout()
@@ -3600,6 +3889,7 @@ feature("Menu", function()
 		chips.Size = UDim2.new(0, side, 1, -(TOP + 8))
 		panel.Position = UDim2.fromOffset(left, TOP)
 		panel.Size = UDim2.new(1, -(left + 6), 1, -(TOP + 34))
+		if ui.gamePage then ui.gamePage.Position, ui.gamePage.Size = panel.Position, panel.Size end
 		result.Position = UDim2.new(0, left, 1, -32)
 		result.Size = UDim2.new(1, -(left + 8), 0, 28)
 
@@ -3641,7 +3931,7 @@ feature("Menu", function()
 					put(obj, wide[obj] and 36 or TILE, wide[obj])
 				end
 			end
-			-- feature yang ada setting: satu baris penuh + butang anak panah
+			-- features with settings: one full row + arrow button
 			for _, obj in ipairs(parents) do
 				local drop = drops[obj]
 				local show = obj.Visible
@@ -3708,9 +3998,9 @@ feature("Menu", function()
 		end)
 	end
 
-	local selected = "Semua"
+	local selected = "All"
 	local chipButtons = {}
-	local names = {"Semua", "FPS", "Auto", "Visual", "Players", "Server", "Aktif"}
+	local names = {"All", "Game", "FPS", "Auto", "Visual", "Movement", "Fun", "Players", "Server", "Active"}
 
 	local function isOn(obj)
 		if obj == ui.preset then return hub.preset() ~= "Default" end
@@ -3740,10 +4030,10 @@ feature("Menu", function()
 					for _, word in ipairs(query) do
 						if not words:find(word, 1, true) then visible = false break end
 					end
-				elseif selected == "Aktif" then
+				elseif selected == "Active" then
 					visible = isOn(obj)
 				else
-					visible = selected == "Semua" or selected == group.name
+					visible = selected == "All" or selected == group.name
 				end
 				obj.Visible = visible
 				if visible then shown += 1 end
@@ -3755,17 +4045,24 @@ feature("Menu", function()
 		for _, row in pairs(rows) do row.Visible = countLabel.Visible end
 		empty.Visible = total == 0
 		for name, chip in pairs(chipButtons) do
-			local active = #query == 0 and name == selected
+			local active = name == selected and (#query == 0 or selected == "Game")
 			chip.BackgroundTransparency = active and 0 or 1
 			chip.TextColor3 = active and white or muted
 		end
 		layout()
 		panel.CanvasPosition = Vector2.new()
+
+		local games = selected == "Game" and ui.gamePage ~= nil
+		panel.Visible = not games
+		if ui.gamePage then
+			ui.gamePage.Visible = games
+			if games then hub.showGames(box.Text) end
+		end
 	end
 
 	for i, name in ipairs(names) do
 		local chip = make("TextButton", chips, {
-			Size = UDim2.new(1, 0, 1 / #names, -2), Text = name, LayoutOrder = i,
+			Size = UDim2.new(1, -5, 0, 34), Text = name, LayoutOrder = i,
 			TextSize = 12, Font = Enum.Font.GothamBold, BackgroundColor3 = accent,
 		})
 		chipButtons[name] = chip
@@ -3795,5 +4092,5 @@ feature("Menu", function()
 end)
 
 if #failed > 0 then
-	result.Text = "Gagal: " .. table.concat(failed, ", ")
+	result.Text = "Failed: " .. table.concat(failed, ", ")
 end
