@@ -1,20 +1,38 @@
--- REPLACE this with your GitHub "Raw" link
+-- Optional: your GitHub "Raw" link. Leave it as it is if you keep
+-- AntiLagHub.lua in Delta/Workspace
 local SCRIPT_URL = "https://raw.githubusercontent.com/USERNAME/REPO/main/AntiLagHub.lua"
 
--- Autoload: wait for the game, then queue for the next teleport
+-- AUTO LOAD: save this code in Delta/Autoexecute (Settings > Copy Auto Load Code).
+-- It starts the hub only when Settings > Auto Load is ON.
+local AUTOLOAD_CODE = ([[
+-- AntiLag Hub auto load
+if not game:IsLoaded() then game.Loaded:Wait() end
+local g = (getgenv and getgenv()) or _G
+if g.AntiLagBoot then return end
+g.AntiLagBoot = true
+local ok, flag = pcall(readfile, "AntiLagHub_autoload.txt")
+if ok and flag == "off" then return end
+local url, source = "__URL__", nil
+if not url:find("USERNAME/REPO", 1, true) then
+	local got, body = pcall(function() return game:HttpGet(url) end)
+	if got and body ~= "404: Not Found" then source = body end
+end
+for _, name in ipairs({"AntiLagHub.lua", "AntiLagHub.txt"}) do
+	if not source and isfile and isfile(name) then source = readfile(name) end
+end
+if source then loadstring(source)() else warn("AntiLagHub: put AntiLagHub.lua in Delta/Workspace") end
+]]):gsub("__URL__", function() return SCRIPT_URL end)
+
 if not game:IsLoaded() then game.Loaded:Wait() end
 while not game:GetService("Players").LocalPlayer do task.wait() end
 
 do
 	local g = (getgenv and getgenv()) or _G
+	g.AntiLagBoot = true -- the auto load code will not start a second copy
 	local queue = queue_on_teleport or (syn and syn.queue_on_teleport)
-	if not g.AntiLagQueued then
-		if queue and not SCRIPT_URL:find("USERNAME/REPO", 1, true) then
-			g.AntiLagQueued = true
-			queue(('loadstring(game:HttpGet("%s"))()'):format(SCRIPT_URL))
-		else
-			warn("AntiLagHub: teleport autoload unavailable or SCRIPT_URL not set")
-		end
+	if queue and not g.AntiLagQueued then
+		g.AntiLagQueued = true
+		queue(AUTOLOAD_CODE) -- load again after a teleport
 	end
 end
 
@@ -30,9 +48,9 @@ local GAME_SCRIPTS = {
 	-- }},
 }
 
--- AntiLag Hub v4.0
+-- AntiLag Hub v5.0
 local ICON_ID = "" -- optional: "rbxassetid://YOUR_IMAGE_ID"
-local HUB_W, HUB_H = 520, 480 -- maximum hub size (shrinks to fit the screen)
+local HUB_W, HUB_H = 560, 400 -- maximum hub size (shrinks to fit the screen)
 
 local env = (getgenv and getgenv()) or _G
 if env.AntiLagHub then pcall(env.AntiLagHub) end
@@ -62,10 +80,10 @@ click.SoundId, click.Volume, click.Parent = "rbxasset://sounds/electronicpingsho
 click.PlaybackSpeed = 1.6
 local function beep() pcall(function() SoundService:PlayLocalSound(click) end) end
 
-local white, dark = Color3.fromRGB(236, 237, 242), Color3.fromRGB(17, 18, 23)
+local white, dark = Color3.fromRGB(236, 237, 242), Color3.fromRGB(15, 16, 22)
 local accent, muted = Color3.fromRGB(124, 92, 255), Color3.fromRGB(140, 143, 162)
 local green, red = accent, Color3.fromRGB(205, 70, 86) -- green = active color
-local blue = Color3.fromRGB(36, 39, 50) -- card / button color
+local blue = Color3.fromRGB(34, 36, 48) -- card / button color
 
 local function make(class, parent, props)
 	local o = Instance.new(class)
@@ -258,6 +276,18 @@ pcall(function()
 	end
 end)
 
+-- Hub settings shared by every game
+local prefs = {remember = true, stoppable = true}
+pcall(function()
+	local data = game:GetService("HttpService"):JSONDecode(readfile("AntiLagHub_prefs.json"))
+	for k, v in pairs(data) do
+		if type(v) == type(prefs[k]) then prefs[k] = v end
+	end
+end)
+if not prefs.remember then
+	extra.antiAfk, extra.rejoin, extra.autoPreset = false, false, false
+end
+
 -- Features
 local function isRawEffect(v)
 	return v:IsA("ParticleEmitter") or v:IsA("Trail") or v:IsA("Smoke")
@@ -448,11 +478,13 @@ local function tween(obj, time, props, style)
 	return t
 end
 
+ui.handlers = {} -- used to switch remembered features back on
 local function press(button, fn)
+	ui.handlers[button] = fn
 	connect(button.Activated, function()
 		beep()
 		local scale = button:FindFirstChildOfClass("UIScale") or Instance.new("UIScale", button)
-		scale.Scale = 0.9
+		scale.Scale = 0.97
 		tween(scale, 0.2, {Scale = 1}, Enum.EasingStyle.Back)
 		fn()
 	end)
@@ -468,16 +500,17 @@ local function setToggle(button, label, on)
 	local track = button:FindFirstChild("Switch")
 	if not title then
 		title = make("TextLabel", button, {
-			Name = "Title", Position = UDim2.fromOffset(10, 0), Size = UDim2.new(1, -46, 1, 0),
+			Name = "Title", Position = UDim2.fromOffset(10, 0), Size = UDim2.new(1, -56, 1, 0),
 			BackgroundTransparency = 1, TextColor3 = white, TextSize = 12, TextWrapped = true,
 			Font = Enum.Font.GothamMedium, TextXAlignment = Enum.TextXAlignment.Left,
 		})
 		track = make("Frame", button, {
 			Name = "Switch", AnchorPoint = Vector2.new(1, 0.5),
-			Position = UDim2.new(1, -7, 0.5, 0), Size = UDim2.fromOffset(28, 16),
+			Position = UDim2.new(1, -8, 0.5, 0), Size = UDim2.fromOffset(34, 18),
 		})
 		local knob = make("Frame", track, {
-			Name = "Knob", Size = UDim2.fromOffset(12, 12), BackgroundColor3 = white,
+			Name = "Knob", Size = UDim2.fromOffset(14, 14), BackgroundColor3 = white,
+			Position = UDim2.fromOffset(on and 18 or 2, 2),
 		})
 		for _, o in ipairs({track, knob}) do
 			o:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(1, 0)
@@ -486,15 +519,15 @@ local function setToggle(button, label, on)
 	button.Text, title.Text = "", label
 	button:SetAttribute("Label", label)
 	button:SetAttribute("On", on)
-	button.BackgroundColor3 = on and Color3.fromRGB(45, 38, 80) or blue
-	track.BackgroundColor3 = on and accent or Color3.fromRGB(70, 73, 90)
-	track:FindFirstChild("Knob").Position = UDim2.fromOffset(on and 14 or 2, 2)
+	button.BackgroundColor3 = on and Color3.fromRGB(44, 38, 76) or blue
+	track.BackgroundColor3 = on and accent or Color3.fromRGB(66, 69, 88)
+	tween(track:FindFirstChild("Knob"), 0.15, {Position = UDim2.fromOffset(on and 18 or 2, 2)})
 end
 local function refresh()
 	setToggle(autoBtn, "Auto Clear", auto)
 	setToggle(overBtn, "Memory Limit Clear", over)
-	timeRow.Text = "Every\n" .. minutes .. " min"
-	limitRow.Text = "At\n" .. limit .. " MB"
+	timeRow.Text = "Every " .. minutes .. " min"
+	limitRow.Text = "At " .. limit .. " MB"
 end
 refresh()
 
@@ -691,7 +724,7 @@ local function addRow(p)
 	if rows[p] then return end
 	local row = cheatButton("@" .. p.Name, 0, Color3.fromRGB(28, 30, 39))
 	row.Size, row.LayoutOrder, row.TextSize = UDim2.new(1, -18, 0, 84), 420, 12
-	row.Parent, row.Visible = panel, countLabel.Visible
+	row.Name, row.Parent = p.Name, ui.playerGrid or panel
 	rows[p] = row
 	press(row, function()
 		if p == me then
@@ -1009,7 +1042,7 @@ feature("Streaming", function()
 end)
 
 -- FPS presets, server tools, saved settings
-local hub = {}
+local hub = {values = {}} -- values: extra things to remember
 feature("Server", function()
 	local HttpService = game:GetService("HttpService")
 	local TeleportService = game:GetService("TeleportService")
@@ -1129,47 +1162,6 @@ feature("Server", function()
 	press(fewBtn, function() hop(false) end)
 	press(manyBtn, function() hop(true) end)
 
-	-- Save settings (per game)
-	local FILE = "AntiLagHub_settings_" .. game.PlaceId .. ".json"
-	local function current()
-		return HttpService:JSONEncode({
-			auto = auto, over = over, minutes = minutes, limit = limit,
-			bar = bar.Visible, bright = brightOn, preset = preset,
-			x = window.Position.X.Offset, y = window.Position.Y.Offset,
-		})
-	end
-
-	if writefile and readfile and isfile then
-		task.spawn(function()
-			local ok, d = pcall(function()
-				local source = isfile(FILE) and FILE or "AntiLagHub_settings.json"
-				return isfile(source) and HttpService:JSONDecode(readfile(source))
-			end)
-			if ok and type(d) == "table" then
-				auto, over = d.auto == true, d.over == true
-				minutes = math.clamp(tonumber(d.minutes) or 5, 1, 60)
-				limit = math.clamp(tonumber(d.limit) or 2200, 500, 6000)
-				refresh()
-				bar.Visible = d.bar ~= false
-				setToggle(infoBtn, "FPS Bar", bar.Visible)
-				brightOn = d.bright == true
-				setToggle(brightBtn, "Anti Dark", brightOn)
-				if tonumber(d.x) and tonumber(d.y) then place(window, d.x, d.y) end
-				if d.preset == "Low" or d.preset == "Medium" or d.preset == "High" then
-					while busy and alive do task.wait(0.2) end
-					if alive then usePreset(d.preset) end
-				end
-			end
-			local last = ""
-			while alive do
-				local now = current()
-				if now ~= last and pcall(writefile, FILE, now) then last = now end
-				task.wait(3)
-			end
-		end)
-	else
-		status.Text = "Settings cannot be saved on this executor"
-	end
 end)
 
 -- Autoclick Pro (own window, drag anywhere) | F6 = start/stop (PC)
@@ -1954,7 +1946,7 @@ feature("Extras", function()
 		shutdown()
 	end)
 
-	notify("AntiLag Hub v4.0 ready")
+	notify("AntiLag Hub v5.0 ready")
 end)
 
 -- Memory Guard: remove new effects/textures before they pile up, and fix memory leaks
@@ -2398,6 +2390,22 @@ feature("Minimap", function()
 	press(ui.mapRange, nextRange)
 
 	ui.mapFilter = item("TextButton", 32, "Map: Both", blue)
+	hub.values.mapRange = {
+		get = function() return pick end,
+		set = function(v)
+			if not ranges[v] then return end
+			pick = v
+			ui.mapRange.Text = "Range: " .. ranges[pick] .. " studs"
+		end,
+	}
+	hub.values.mapFilter = {
+		get = function() return mode end,
+		set = function(v)
+			if not MODES[v] then return end
+			mode = v
+			ui.mapFilter.Text = "Map: " .. MODES[mode]
+		end,
+	}
 	press(ui.mapFilter, function()
 		mode = mode % #MODES + 1
 		ui.mapFilter.Text = "Map: " .. MODES[mode]
@@ -2631,6 +2639,14 @@ feature("FakeLag", function()
 		if on then timer = 0 else thaw(false) end
 		setToggle(ui.fakeLag, "Fake Lag", on)
 	end)
+	hub.values.lagLevel = {
+		get = function() return level end,
+		set = function(v)
+			if not LEVELS[v] then return end
+			level = v
+			ui.lagLevel.Text = "Lag Level: " .. LEVELS[level][1]
+		end,
+	}
 	press(ui.lagLevel, function()
 		level = level % #LEVELS + 1
 		ui.lagLevel.Text = "Lag Level: " .. LEVELS[level][1]
@@ -2832,14 +2848,9 @@ end)
 
 -- WASD Mode: joystick & jump as usual, but driven by the keyboard (W A S D + Space)
 feature("WASD", function()
-	local HttpService = game:GetService("HttpService")
 	local VIM
 	pcall(function() VIM = game:GetService("VirtualInputManager") end)
-	local FILE = "AntiLagHub_wasd.json"
 	local on = false
-	pcall(function()
-		if isfile(FILE) then on = HttpService:JSONDecode(readfile(FILE)).on == true end
-	end)
 
 	local active, walking, bound, pushing, jumping = false, false, false, false, false
 	local moveDir, knobOffset = Vector3.zero, Vector2.zero
@@ -3066,11 +3077,7 @@ feature("WASD", function()
 		on = not on
 		if on then start() else stop() end
 		setToggle(ui.wasd, "WASD Mode", on)
-		if writefile then
-			pcall(function() writefile(FILE, HttpService:JSONEncode({on = on})) end)
-		end
 	end)
-	if on then start() end
 
 	local previous = env.AntiLagHub
 	env.AntiLagHub = function()
@@ -3456,13 +3463,16 @@ feature("Spectate", function()
 	end
 end)
 
--- Game Scripts: run a loadstring line, a raw link or Lua code (from GAME_SCRIPTS or added in the hub)
+-- Game Scripts: run a loadstring line, a raw link or Lua code, and turn it off again
 feature("Games", function()
 	local HttpService = game:GetService("HttpService")
 	local FILE = "AntiLagHub_games.json" -- one list, shared by every game
 	local added = {} -- {{game = "...", scripts = {{name = "...", url = "..."}}}}
 	local open, form, filterText = {}, nil, ""
 	local boxes = {} -- text boxes of the open form
+	env.AntiLagScripts = env.AntiLagScripts or {}
+	local running = env.AntiLagScripts -- kept when the hub is executed again
+	local page, render
 
 	pcall(function()
 		if not isfile(FILE) then return end
@@ -3527,28 +3537,150 @@ feature("Games", function()
 		return nil
 	end
 
-	local function runScript(name, input)
+	-- redraw the page if the user is looking at it
+	local function redraw()
+		if alive and page and page.Visible then render() end
+	end
+
+	-- A stoppable script gets its own globals, so we know what belongs to it:
+	-- its new objects, drawings, connections and wait loops.
+	local function sandbox(fn, state)
+		if not (setfenv and getfenv) then return end
+		local base = getfenv(fn)
+		local box = setmetatable({}, {__index = base, __newindex = base})
+		-- after Stop, a loop sleeps forever at its next wait
+		local function gate(...)
+			if state.dead then coroutine.yield() end
+			return ...
+		end
+		rawset(box, "wait", function(t) return gate(wait(t)) end)
+		rawset(box, "task", setmetatable({
+			wait = function(t) return gate(task.wait(t)) end,
+		}, {__index = task}))
+		rawset(box, "Instance", setmetatable({
+			new = function(...)
+				local made = Instance.new(...)
+				if #state.made >= state.limit then -- forget destroyed objects
+					local kept = {}
+					for _, o in ipairs(state.made) do
+						if o.Parent then table.insert(kept, o) end
+					end
+					state.made, state.limit = kept, #kept + 500
+				end
+				table.insert(state.made, made)
+				return made
+			end,
+		}, {__index = Instance}))
+		if Drawing then
+			rawset(box, "Drawing", setmetatable({
+				new = function(...)
+					local shape = Drawing.new(...)
+					table.insert(state.drawn, shape)
+					return shape
+				end,
+			}, {__index = Drawing}))
+		end
+		-- hubs load more code: that code belongs to the same script
+		rawset(box, "loadstring", function(...)
+			local inner, problem = loadstring(...)
+			if inner then setfenv(inner, box) end
+			return inner, problem
+		end)
+		setfenv(fn, box)
+		state.box = box
+	end
+
+	-- disconnect the events that the script connected
+	local function unhook(box)
+		if not (getconnections and box) then return end
+		local sources = {
+			{RunService, "Heartbeat"}, {RunService, "RenderStepped"}, {RunService, "Stepped"},
+			{RunService, "PreSimulation"}, {RunService, "PostSimulation"}, {RunService, "PreRender"},
+			{UIS, "InputBegan"}, {UIS, "InputEnded"}, {UIS, "InputChanged"}, {UIS, "JumpRequest"},
+			{Players, "PlayerAdded"}, {Players, "PlayerRemoving"},
+			{me, "CharacterAdded"}, {me, "Idled"},
+			{workspace, "DescendantAdded"}, {workspace, "ChildAdded"},
+		}
+		for _, source in ipairs(sources) do
+			pcall(function()
+				for _, c in ipairs(getconnections(source[1][source[2]])) do
+					local ok, own = pcall(function() return getfenv(c.Function) == box end)
+					if ok and own then
+						pcall(function() c:Disable() end)
+						pcall(function() c:Disconnect() end)
+					end
+				end
+			end)
+		end
+	end
+
+	-- returns false when the script was started without Stoppable mode
+	local function stopScript(key)
+		local state = running[key]
+		if not state then return true end
+		running[key] = nil
+		state.dead = true
+		if state.thread then pcall(task.cancel, state.thread) end
+		unhook(state.box)
+		for _, o in ipairs(state.made) do pcall(function() o:Destroy() end) end
+		for _, shape in ipairs(state.drawn) do pcall(function() shape:Remove() end) end
+		state.made, state.drawn = {}, {}
+		return state.box ~= nil
+	end
+
+	local function count()
+		local n = 0
+		for _ in pairs(running) do n += 1 end
+		return n
+	end
+
+	local function stopAll()
+		local keys = {}
+		for key in pairs(running) do table.insert(keys, key) end
+		local clean = true
+		for _, key in ipairs(keys) do
+			if not stopScript(key) then clean = false end
+		end
+		if #keys == 0 then say("No script is running")
+		elseif clean then say("All scripts stopped")
+		else say("Some need Server > Rejoin to stop") end
+		if hub.saveNow then hub.saveNow() end
+		redraw()
+	end
+
+	local function startScript(key, name, input)
+		if running[key] then return end
 		local text = trim(input)
 		local problem = check(text)
 		if problem then say(problem) return end
 		if not loadstring then say("This executor has no loadstring") return end
+		local state = {made = {}, drawn = {}, limit = 500}
+		running[key] = state
 		say("Loading " .. name .. "...")
-		task.spawn(function()
+		redraw()
+		local function fail(message)
+			say(message)
+			if running[key] == state then running[key] = nil end
+			redraw()
+		end
+		state.thread = task.spawn(function()
 			local code, link = text, asLink(text)
 			if link then
 				local ok, source = pcall(function() return game:HttpGet(link) end)
-				if not ok or source == "404: Not Found" then say("Download failed: check the link") return end
+				if not ok or source == "404: Not Found" then fail("Download failed: check the link") return end
 				code = source
 			end
+			if state.dead then return end
 			local fn, broken = loadstring(code)
 			if not fn then
-				say(name .. ": script has a code error")
 				warn(broken)
+				fail(name .. ": script has a code error")
 				return
 			end
+			if prefs.stoppable then pcall(sandbox, fn, state) end
 			say(name .. " started")
 			local ran, message = pcall(fn)
-			if not ran then
+			if not ran and not state.dead then
 				say(name .. " error: " .. tostring(message):sub(1, 90))
 				warn(name .. ": " .. tostring(message))
 			end
@@ -3590,7 +3722,9 @@ feature("Games", function()
 		return list
 	end
 
-	local page = make("ScrollingFrame", window, {
+	local function keyOf(g, sc) return g.key .. "|" .. sc.name .. "|" .. sc.url end
+
+	page = make("ScrollingFrame", window, {
 		Visible = false, BackgroundTransparency = 1, CanvasSize = UDim2.new(),
 		AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollingDirection = Enum.ScrollingDirection.Y,
 		ScrollBarThickness = 3, ScrollBarImageColor3 = accent,
@@ -3599,10 +3733,21 @@ feature("Games", function()
 	ui.gamePage = page
 
 	local order = 0
-	local function line(height)
+	local function line(parent, height, indent)
 		order += 1
-		return make("Frame", page, {Size = UDim2.new(1, -8, 0, height),
+		return make("Frame", parent, {Size = UDim2.new(1, indent and -10 or 0, 0, height),
 			BackgroundTransparency = 1, LayoutOrder = order})
+	end
+	local function card()
+		order += 1
+		local c = make("Frame", page, {Size = UDim2.new(1, -8, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+			BackgroundColor3 = Color3.fromRGB(24, 26, 35), LayoutOrder = order})
+		outline(c)
+		make("UIListLayout", c, {Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder,
+			HorizontalAlignment = Enum.HorizontalAlignment.Right})
+		make("UIPadding", c, {PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8),
+			PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8)})
+		return c
 	end
 	local function button(parent, text, color, size, position, fn)
 		local b = make("TextButton", parent, {Text = text, Size = size, Position = position,
@@ -3626,13 +3771,11 @@ feature("Games", function()
 		end)
 	end
 
-	local render
-
-	local function input(placeholder, key, tall)
-		local box = make("TextBox", line(tall and 70 or 34), {
+	local function input(parent, placeholder, key, tall)
+		local box = make("TextBox", line(parent, tall and 70 or 34), {
 			Size = UDim2.fromScale(1, 1), PlaceholderText = placeholder, Text = form[key] or "",
 			ClearTextOnFocus = false, TextColor3 = white, PlaceholderColor3 = muted, TextSize = 12,
-			Font = Enum.Font.Gotham, BackgroundColor3 = Color3.fromRGB(28, 30, 39),
+			Font = Enum.Font.Gotham, BackgroundColor3 = Color3.fromRGB(34, 36, 48),
 			MultiLine = tall == true, TextWrapped = true, ClipsDescendants = true,
 		})
 		outline(box)
@@ -3676,8 +3819,8 @@ feature("Games", function()
 		render()
 	end
 
-	local function formButtons()
-		local holder = line(32)
+	local function formButtons(parent)
+		local holder = line(parent, 32)
 		button(holder, "Save", accent, UDim2.new(0.5, -3, 1, 0), UDim2.new(), saveForm)
 		button(holder, "Cancel", blue, UDim2.new(0.5, -3, 1, 0), UDim2.new(0.5, 3, 0, 0), function()
 			form = nil
@@ -3691,33 +3834,50 @@ feature("Games", function()
 		end
 		order, boxes = 0, {}
 
-		button(line(34), "+ Add Game", accent, UDim2.fromScale(1, 1), UDim2.new(), function()
+		local bar = line(page, 34)
+		bar.Size = UDim2.new(1, -8, 0, 34)
+		button(bar, "+ Add Game", accent, UDim2.new(0.5, -3, 1, 0), UDim2.new(), function()
 			form = {}
 			render()
 		end)
+		local n = count()
+		button(bar, "■ Stop All (" .. n .. ")", n > 0 and red or blue,
+			UDim2.new(0.5, -3, 1, 0), UDim2.new(0.5, 3, 0, 0), stopAll)
+
 		if form and not form.game then
-			input("Game name", "name")
-			formButtons()
+			local c = card()
+			input(c, "Game name", "name")
+			formButtons(c)
 		end
 
 		local shown = 0
 		for _, g in ipairs(merged()) do
 			local match = g.name:lower():find(filterText, 1, true) ~= nil
+			local on = 0
 			for _, sc in ipairs(g.scripts) do
 				if sc.name:lower():find(filterText, 1, true) then match = true end
+				if running[keyOf(g, sc)] then on += 1 end
 			end
 			if match then
 				shown += 1
 				local expanded = open[g.key] or filterText ~= ""
-				local head = line(38)
+				local c = card()
+				local head = line(c, 30)
 				local title = (expanded and "▼  " or "▶  ") .. g.name .. "  (" .. #g.scripts .. ")"
-				button(head, title, blue, UDim2.new(1, g.saved and -40 or 0, 1, 0), UDim2.new(), function()
-					open[g.key] = not open[g.key]
-					render()
-				end)
+				if on > 0 then title ..= "  • " .. on .. " ON" end
+				local headButton = button(head, title, blue, UDim2.new(1, g.saved and -38 or 0, 1, 0),
+					UDim2.new(), function()
+						open[g.key] = not open[g.key]
+						render()
+					end)
+				headButton.BackgroundTransparency = 1
+				headButton.TextXAlignment = Enum.TextXAlignment.Left
 				if g.saved then
 					button(head, "X", red, UDim2.new(0, 34, 1, 0), UDim2.new(1, -34, 0, 0), function(b)
 						twoTap(b, "?", function()
+							for _, sc in ipairs(g.scripts) do
+								if sc.owner then stopScript(keyOf(g, sc)) end
+							end
 							table.remove(added, table.find(added, g.saved))
 							save()
 							say("Removed from your list")
@@ -3728,19 +3888,24 @@ feature("Games", function()
 
 				if expanded then
 					for _, sc in ipairs(g.scripts) do
-						local holder = line(40)
-						local text = sc.name .. "\n" .. describe(sc.url)
-						button(holder, text, Color3.fromRGB(45, 38, 80),
-							UDim2.new(1, sc.owner and -54 or -14, 1, 0), UDim2.fromOffset(14, 0), function(b)
-								twoTap(b, "Tap again to run", function()
-									b:SetAttribute("Armed", nil)
-									b.Text = text
-									runScript(sc.name, sc.url)
-								end)
+						local key = keyOf(g, sc)
+						local holder = line(c, 40, true)
+						local switch = button(holder, "", blue, UDim2.new(1, sc.owner and -38 or 0, 1, 0),
+							UDim2.new(), function()
+								if running[key] then
+									if stopScript(key) then say(sc.name .. " stopped")
+									else say("Use Server > Rejoin to stop it") end
+									if hub.saveNow then hub.saveNow() end
+									render()
+								else
+									startScript(key, sc.name, sc.url)
+								end
 							end)
+						setToggle(switch, sc.name .. "\n" .. describe(sc.url), running[key] ~= nil)
 						if sc.owner then
 							button(holder, "X", red, UDim2.new(0, 34, 1, 0), UDim2.new(1, -34, 0, 0), function(b)
 								twoTap(b, "?", function()
+									stopScript(key)
 									table.remove(sc.owner.scripts, table.find(sc.owner.scripts, sc.data))
 									save()
 									say("Script removed")
@@ -3750,11 +3915,12 @@ feature("Games", function()
 						end
 					end
 					if form and form.game and form.game.key == g.key then
-						input("Script name (optional)", "name")
-						input("Paste loadstring(...) or raw link", "code", true)
-						formButtons()
+						input(c, "Script name (optional)", "name")
+						input(c, "Paste loadstring(...) or raw link", "code", true)
+						formButtons(c)
 					else
-						button(line(30), "+ Add Script", blue, UDim2.new(1, -14, 1, 0), UDim2.fromOffset(14, 0), function()
+						local holder = line(c, 30, true)
+						button(holder, "+ Add Script", blue, UDim2.fromScale(1, 1), UDim2.new(), function()
 							form = {game = g}
 							render()
 						end)
@@ -3765,10 +3931,30 @@ feature("Games", function()
 
 		if shown == 0 then
 			local text = filterText == "" and "No games yet. Tap + Add Game." or "No game or script found"
-			make("TextLabel", line(30), {Size = UDim2.fromScale(1, 1), Text = text, TextColor3 = muted,
+			make("TextLabel", line(page, 30), {Size = UDim2.fromScale(1, 1), Text = text, TextColor3 = muted,
 				TextSize = 12, Font = Enum.Font.Gotham, BackgroundTransparency = 1})
 		end
 	end
+
+	-- used by Remember Settings
+	hub.values.scripts = {
+		get = function()
+			local keys = {}
+			for key in pairs(running) do table.insert(keys, key) end
+			table.sort(keys)
+			return keys
+		end,
+		set = function(keys)
+			local wanted = {}
+			for _, key in ipairs(keys) do wanted[key] = true end
+			for _, g in ipairs(merged()) do
+				for _, sc in ipairs(g.scripts) do
+					local key = keyOf(g, sc)
+					if wanted[key] then startScript(key, sc.name, sc.url) end
+				end
+			end
+		end,
+	}
 
 	-- called by the menu when the Game section opens or the search text changes
 	hub.showGames = function(query)
@@ -3777,139 +3963,332 @@ feature("Games", function()
 	end
 end)
 
--- Search and categories (every feature is still here, just easier to find)
+-- Settings: Remember Settings, Auto Load and Stoppable Game Scripts
+feature("Settings", function()
+	local HttpService = game:GetService("HttpService")
+	local FLAG = "AntiLagHub_autoload.txt" -- read by the auto load code
+	local autoload = true
+	pcall(function() autoload = readfile(FLAG) ~= "off" end)
+
+	local function savePrefs()
+		if writefile then
+			pcall(function() writefile("AntiLagHub_prefs.json", HttpService:JSONEncode(prefs)) end)
+		end
+	end
+	local function switch(label, get, change)
+		local b = item("TextButton", 36, "", blue)
+		setToggle(b, label, get())
+		press(b, function()
+			change(not get())
+			setToggle(b, label, get())
+		end)
+		return b
+	end
+
+	ui.remember = switch("Remember Settings", function() return prefs.remember end, function(v)
+		prefs.remember = v
+		savePrefs()
+		result.Text = v and "Features you turn on are remembered" or "Next start: features begin OFF"
+	end)
+	ui.autoload = switch("Auto Load", function() return autoload end, function(v)
+		autoload = v
+		local ok = writefile and pcall(writefile, FLAG, v and "on" or "off")
+		result.Text = not ok and "This executor cannot save files" or v and "Auto Load ON" or "Auto Load OFF"
+	end)
+	ui.copyLoader = item("TextButton", 36, "Copy Auto Load Code", blue)
+	press(ui.copyLoader, function()
+		local copy = setclipboard or toclipboard
+		if copy and pcall(copy, AUTOLOAD_CODE) then
+			result.Text = "Copied! Save it in Delta/Autoexecute"
+		else
+			result.Text = "Cannot copy on this executor"
+		end
+	end)
+	ui.setupNote = item("TextLabel", 76,
+		"Setup sekali sahaja:\n1. Simpan AntiLagHub.lua (atau .txt) dalam Delta/Workspace\n2. Tekan Copy Auto Load Code\n3. Paste sebagai fail dalam Delta/Autoexecute", dark)
+	ui.setupNote.TextSize = 11
+	make("UIPadding", ui.setupNote, {PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8)})
+	ui.setupNote.TextColor3 = muted
+	ui.setupNote.TextXAlignment = Enum.TextXAlignment.Left
+	ui.stoppable = switch("Stoppable Game Scripts", function() return prefs.stoppable end, function(v)
+		prefs.stoppable = v
+		savePrefs()
+		result.Text = v and "Applies to scripts you start next" or "Scripts run normally (Rejoin to stop)"
+	end)
+end)
+
+-- Menu: title bar, sidebar with search, and collapsible cards
 feature("Menu", function()
-	local groups = {
-		{name = "FPS", items = {
-			{ui.preset, "preset low medium high boost lag fps graphics faster"},
+	local CARD = Color3.fromRGB(24, 26, 35)
+	local FIELD = Color3.fromRGB(28, 30, 39)
+	local CYAN = Color3.fromRGB(0, 220, 255)
+	local TOP = 52
+
+	-- one card per section: {object, search words, height, sub = true}
+	local sections = {
+		{tab = "FPS", title = "🚀  Boost", items = {
+			{ui.preset, "preset low medium high boost lag fps graphics faster", 38},
 			{ui.autoPreset, "auto fps preset lag low"},
-			{autoBtn, "auto clear timer fps lag"},
-			{overBtn, "memory limit clear ram fps lag"},
-			{ui.guard, "memory guard cache ram protect lag"},
-			{scanBtn, "scan map count effect texture parts"},
-			{clearBtn, "clear effects remove delete memory lag"},
+			{ui.cap, "fps cap limit heat battery"},
 			{ui.bench, "benchmark test fps"},
 			{ui.whitelist, "effect whitelist keep save"},
-			{ui.cap, "fps cap limit heat battery"},
 			{infoBtn, "fps bar ping memory info time clock"},
 		}},
-		{name = "Auto", items = {
+		{tab = "FPS", title = "🧹  Cleaner", items = {
+			{autoBtn, "auto clear timer fps lag"},
+			{timeRow, "auto clear timer every minutes", sub = true},
+			{overBtn, "memory limit clear ram fps lag"},
+			{limitRow, "memory limit clear ram mb", sub = true},
+			{ui.guard, "memory guard cache ram protect lag"},
+			{clearBtn, "clear effects remove delete memory lag"},
+			{scanBtn, "scan map count effect texture parts"},
+		}},
+		{tab = "Auto", title = "💤  AFK", items = {
 			{afkBtn, "afk mode black screen saver"},
 			{ui.antiAfk, "anti afk idle kick"},
 			{ui.clicker, "autoclick auto click tap cps target turbo bypass fast"},
 		}},
-		{name = "Visual", items = {
+		{tab = "Visual", title = "👁  View", items = {
 			{brightBtn, "anti dark bright light fog"},
 			{ui.xray, "xray x-ray see through walls"},
-			{ui.minimap, "minimap map radar dot player range filter team enemy friend monster detector ghost horror killer entity npc"},
 		}},
-		{name = "Movement", items = {
+		{tab = "Visual", title = "🧭  Minimap", items = {
+			{ui.minimap, "minimap map radar dot player"},
+			{ui.mapRange, "minimap map range", sub = true},
+			{ui.mapFilter, "minimap map filter team enemy friend", sub = true},
+			{ui.monster, "monster detector ghost horror killer entity npc", sub = true},
+		}},
+		{tab = "Movement", title = "🏃  Movement", items = {
 			{ui.wasd, "wasd keyboard movement button controls minecraft"},
 			{ui.antiFling, "anti fling launch protect hacker safety"},
 			{ui.fakeLag, "fake lag freeze stutter troll"},
+			{ui.lagLevel, "fake lag level", sub = true},
 		}},
-		{name = "Fun", items = {
+		{tab = "Fun", title = "🎭  Fun", items = {
 			{ui.stream, "streaming mode name hide outfit clothes avatar"},
+			{ui.outfit, "streaming outfit clothes avatar", sub = true},
 			{ui.emote, "emote dance wave animation fe avatar"},
 		}},
-		{name = "Players", items = {
+		{tab = "Players", title = "👥  Players", items = {
 			{ui.friend, "friend alert notification"},
 			{stopBtn, "back to my view players camera spectate mini fullscreen"},
-			{countLabel, "players player online view watch spectate"},
+			{countLabel, "players player online view watch spectate", 30},
 		}},
-		{name = "Server", items = {
+		{tab = "Server", title = "🌐  Server", items = {
 			{ui.rejoin, "server rejoin"},
 			{ui.few, "server hop fewest players"},
 			{ui.many, "server hop most players"},
 			{ui.autoRejoin, "auto rejoin disconnect server"},
 			{ui.status, "server status"},
 		}},
+		{tab = "Settings", title = "💾  Save & Auto Load", items = {
+			{ui.remember, "settings remember save config"},
+			{ui.autoload, "settings auto load autoload delta start"},
+			{ui.copyLoader, "settings copy auto load code autoexecute"},
+			{ui.setupNote, "settings auto load setup", 76},
+		}},
+		{tab = "Settings", title = "🧩  Game Scripts", items = {
+			{ui.stoppable, "settings stoppable game scripts turn off stop"},
+		}},
 	}
 
 	-- drop buttons that do not exist (when their module failed)
-	for _, group in ipairs(groups) do
-		for i = #group.items, 1, -1 do
-			if not group.items[i][1] then table.remove(group.items, i) end
+	for _, section in ipairs(sections) do
+		for i = #section.items, 1, -1 do
+			if not section.items[i][1] then table.remove(section.items, i) end
 		end
 	end
 
-	-- the grid below positions everything itself
-	for _, child in ipairs(panel:GetChildren()) do
-		if child:IsA("UIListLayout") or child:IsA("UIPadding") then child:Destroy() end
-	end
-
-	local function label(text)
-		return make("TextLabel", panel, {
-			Text = text, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Left,
-			TextColor3 = muted, Font = Enum.Font.GothamBold, BackgroundTransparency = 1,
-		})
-	end
-
-	local empty = label("No feature found")
-	for _, group in ipairs(groups) do
-		group.header = label(group.name:upper())
-		for _, entry in ipairs(group.items) do
-			entry[1].Parent = panel
-		end
-	end
-
-	-- items that take a whole line
-	local wide = {[countLabel] = true}
-	if ui.preset then wide[ui.preset] = true end
-	if ui.status then wide[ui.status] = true end
-
-	local TOP, TILE, GAP, EDGE = 50, 44, 6, 2
-
-	-- window: flat dark card
-	window.BackgroundTransparency = 0.04
-	window:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(0, 14)
-	outline(window)
-	outline(bar)
-
-	-- top bar: title (drag here) | search | close
-	header.Position = UDim2.fromOffset(8, 8)
-	header.BackgroundTransparency, header.TextSize = 1, 15
-	header.TextXAlignment = Enum.TextXAlignment.Left
-	if ui.exit then
-		ui.exit.Position, ui.exit.Size = UDim2.new(1, -42, 0, 8), UDim2.fromOffset(34, 34)
-		ui.exit.BackgroundColor3 = blue
-	end
-
-	local box = make("TextBox", window, {
-		PlaceholderText = "🔍 Search features...", Text = "", ClearTextOnFocus = false,
-		PlaceholderColor3 = muted, TextColor3 = white, TextSize = 14,
-		Font = Enum.Font.GothamMedium, BackgroundColor3 = Color3.fromRGB(28, 30, 39),
-	})
-	outline(box)
-	local wipe = make("TextButton", box, {
-		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -4, 0.5, 0),
-		Size = UDim2.fromOffset(26, 26), Text = "×", TextSize = 18, TextColor3 = white,
-		Font = Enum.Font.GothamBold, BackgroundColor3 = blue, Visible = false,
-	})
-
-	-- categories on the left
-	local chips = make("ScrollingFrame", window, {
-		Position = UDim2.fromOffset(8, TOP), BackgroundTransparency = 1,
-		CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
-		ScrollingDirection = Enum.ScrollingDirection.Y, ScrollBarThickness = 3,
-		ScrollBarImageColor3 = accent,
-	})
-	make("UIListLayout", chips, {Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder})
-
-	-- feature grid on the right, status line under it
-	panel.AutomaticCanvasSize = Enum.AutomaticSize.None
-	panel.BackgroundTransparency = 1
-	panel.ScrollBarThickness, panel.ScrollBarImageColor3 = 3, accent
-	result.Parent = window
-	result.BackgroundTransparency, result.TextColor3, result.TextSize = 1, muted, 11
-
-	-- finish the look of the tiles
+	-- finish the look of the toggles
 	stopBtn.BackgroundColor3 = blue
 	setToggle(afkBtn, "AFK Mode", afk)
 	setToggle(brightBtn, "Anti Dark", brightOn)
 	if ui.stream then setToggle(ui.stream, "Streaming Mode", streaming) end
 	setToggle(infoBtn, "FPS Bar", bar.Visible)
-	-- Low / Medium / High sit inside the card like a segmented control
+
+	for _, child in ipairs(panel:GetChildren()) do
+		if child:IsA("UIListLayout") or child:IsA("UIPadding") then child:Destroy() end
+	end
+
+	local function text(parent, props)
+		local o = make("TextLabel", parent, {Text = "", TextColor3 = white, TextSize = 12,
+			Font = Enum.Font.GothamBold, BackgroundTransparency = 1,
+			TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd})
+		for k, v in pairs(props) do o[k] = v end
+		return o
+	end
+
+	-- window
+	window.BackgroundTransparency = 0.03
+	window:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(0, 14)
+	outline(window)
+	outline(bar)
+
+	-- title bar (drag here)
+	header.Position, header.Text = UDim2.fromOffset(0, 0), ""
+	header.BackgroundTransparency = 1
+	header.Size = UDim2.new(1, -118, 0, 48)
+	local logo = make("Frame", header, {Position = UDim2.fromOffset(10, 9), Size = UDim2.fromOffset(32, 32),
+		BackgroundColor3 = Color3.new(1, 1, 1)})
+	local shine = Instance.new("UIGradient", logo)
+	shine.Color, shine.Rotation = ColorSequence.new(accent, CYAN), 45
+	text(logo, {Size = UDim2.fromScale(1, 1), Text = "⚡", TextSize = 18,
+		TextXAlignment = Enum.TextXAlignment.Center})
+	text(header, {Position = UDim2.fromOffset(50, 8), Size = UDim2.fromOffset(98, 18),
+		Text = "AntiLag Hub", TextSize = 14})
+	local version = text(header, {Position = UDim2.fromOffset(152, 9), Size = UDim2.fromOffset(36, 16),
+		Text = "v5.0", TextSize = 10, BackgroundTransparency = 0, BackgroundColor3 = accent,
+		TextXAlignment = Enum.TextXAlignment.Center})
+	version:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(1, 0)
+	local gameName = text(header, {Position = UDim2.fromOffset(50, 26), Size = UDim2.new(1, -54, 0, 14),
+		Text = "Delta", TextSize = 10, Font = Enum.Font.Gotham, TextColor3 = muted})
+	task.spawn(function()
+		pcall(function()
+			gameName.Text = game:GetService("MarketplaceService"):GetProductInfo(game.PlaceId).Name
+		end)
+	end)
+
+	local function windowButton(symbol, x, color)
+		return make("TextButton", window, {Position = UDim2.new(1, x, 0, 9), Size = UDim2.fromOffset(30, 30),
+			Text = symbol, TextColor3 = white, TextSize = 14, Font = Enum.Font.GothamBold,
+			BackgroundColor3 = color})
+	end
+	press(windowButton("–", -108, blue), function()
+		windowOpen = false
+		window.Visible = false
+	end)
+	local normalW, normalH, big, oldSpot = HUB_W, HUB_H, false, nil
+	press(windowButton("▢", -74, blue), function()
+		big = not big
+		if big then
+			oldSpot = window.Position
+			HUB_W, HUB_H = 4000, 4000
+			resize()
+			place(window, 8, 30)
+		else
+			HUB_W, HUB_H = normalW, normalH
+			resize()
+			if oldSpot then place(window, oldSpot.X.Offset, oldSpot.Y.Offset) end
+		end
+	end)
+	if ui.exit then
+		ui.exit.Position, ui.exit.Size = UDim2.new(1, -40, 0, 9), UDim2.fromOffset(30, 30)
+		ui.exit.BackgroundColor3 = red
+	end
+
+	-- sidebar: search, categories, profile
+	local box = make("TextBox", window, {
+		PlaceholderText = "🔍 Search", Text = "", ClearTextOnFocus = false,
+		PlaceholderColor3 = muted, TextColor3 = white, TextSize = 12,
+		Font = Enum.Font.GothamMedium, BackgroundColor3 = FIELD,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	})
+	outline(box)
+	make("UIPadding", box, {PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 24)})
+	local wipe = make("TextButton", box, {
+		AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 20, 0.5, 0),
+		Size = UDim2.fromOffset(22, 22), Text = "×", TextSize = 16, TextColor3 = white,
+		Font = Enum.Font.GothamBold, BackgroundColor3 = blue, Visible = false,
+	})
+
+	local chips = make("ScrollingFrame", window, {
+		BackgroundTransparency = 1, CanvasSize = UDim2.new(),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollingDirection = Enum.ScrollingDirection.Y,
+		ScrollBarThickness = 2, ScrollBarImageColor3 = accent,
+	})
+	make("UIListLayout", chips, {Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder})
+
+	local profile = make("Frame", window, {BackgroundTransparency = 1})
+	local face = make("ImageLabel", profile, {Position = UDim2.fromOffset(0, 4), Size = UDim2.fromOffset(30, 30),
+		BackgroundColor3 = FIELD})
+	face:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(1, 0)
+	pcall(function() face.Image = ("rbxthumb://type=AvatarHeadShot&id=%d&w=48&h=48"):format(me.UserId) end)
+	local nick = text(profile, {Position = UDim2.fromOffset(35, 4), Size = UDim2.new(1, -35, 0, 16), TextSize = 11})
+	local user = text(profile, {Position = UDim2.fromOffset(35, 19), Size = UDim2.new(1, -35, 0, 14),
+		TextSize = 9, Font = Enum.Font.Gotham, TextColor3 = muted})
+	task.spawn(function()
+		while alive do
+			-- Streaming Mode also hides your name here
+			nick.Text = streaming and "Player" or myDisplay
+			user.Text = streaming and "hidden" or "@" .. me.Name
+			face.ImageTransparency = streaming and 1 or 0
+			task.wait(1)
+		end
+	end)
+
+	local line = make("Frame", window, {BackgroundColor3 = white, BackgroundTransparency = 0.92})
+
+	-- content: a list of cards, status line under it
+	panel.BackgroundTransparency = 1
+	panel.CanvasSize = UDim2.new()
+	panel.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	panel.ScrollBarThickness, panel.ScrollBarImageColor3 = 3, accent
+	make("UIListLayout", panel, {Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder})
+	result.Parent = window
+	result.BackgroundTransparency, result.TextColor3, result.TextSize = 1, muted, 11
+
+	local empty = text(panel, {Size = UDim2.new(1, -6, 0, 30), Text = "No feature found", TextColor3 = muted,
+		LayoutOrder = 0})
+
+	local filter
+
+	-- rows look like a settings list
+	local function style(obj, height, sub)
+		obj.Size = UDim2.new(1, sub and -14 or 0, 0, height)
+		local corner = obj:FindFirstChildOfClass("UICorner")
+		if corner then corner.CornerRadius = UDim.new(0, 8) end
+		if obj:IsA("TextButton") and not obj:FindFirstChild("Switch") then
+			obj.TextXAlignment = Enum.TextXAlignment.Left
+			make("UIPadding", obj, {PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 8)})
+			text(obj, {AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0),
+				Size = UDim2.new(0, 14, 1, 0), Text = "›", TextSize = 18, TextColor3 = muted,
+				TextXAlignment = Enum.TextXAlignment.Right})
+		end
+	end
+
+	for index, section in ipairs(sections) do
+		local card = make("Frame", panel, {Size = UDim2.new(1, -6, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+			BackgroundColor3 = CARD, LayoutOrder = index})
+		outline(card)
+		make("UIListLayout", card, {Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder,
+			HorizontalAlignment = Enum.HorizontalAlignment.Right})
+		make("UIPadding", card, {PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8),
+			PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8)})
+		local head = make("TextButton", card, {Size = UDim2.new(1, 0, 0, 22), BackgroundTransparency = 1,
+			Text = section.title, TextColor3 = white, TextSize = 13, Font = Enum.Font.GothamBold,
+			TextXAlignment = Enum.TextXAlignment.Left, AutoButtonColor = false, LayoutOrder = 0})
+		section.card = card
+		section.arrow = text(head, {AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0),
+			Size = UDim2.fromOffset(20, 22), Text = "▼", TextSize = 10, TextColor3 = muted,
+			TextXAlignment = Enum.TextXAlignment.Right})
+		head.Activated:Connect(function()
+			beep()
+			section.closed = not section.closed
+			filter()
+		end)
+
+		for i, entry in ipairs(section.items) do
+			local obj = entry[1]
+			style(obj, entry[3] or 36, entry.sub)
+			obj.LayoutOrder = i
+			obj.Parent = card
+		end
+
+		-- live player list inside the Players card
+		if section.tab == "Players" then
+			local grid = make("Frame", card, {Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
+				BackgroundTransparency = 1, LayoutOrder = 100})
+			make("UIGridLayout", grid, {CellSize = UDim2.new(0.5, -3, 0, 92), CellPadding = UDim2.fromOffset(6, 6),
+				SortOrder = Enum.SortOrder.Name})
+			ui.playerGrid = grid
+			table.insert(section.items, {grid, "players player online view watch spectate"})
+			for p, row in pairs(rows) do
+				row.Name, row.Parent, row.Visible = p.Name, grid, true
+			end
+		end
+	end
+
+	-- Low / Medium / High sit inside the row like a segmented control
 	if ui.preset then
 		for _, b in ipairs(ui.preset:GetChildren()) do
 			if b:IsA("TextButton") then
@@ -3919,190 +4298,77 @@ feature("Menu", function()
 		end
 	end
 
-	local function sortedRows()
-		local list = {}
-		for p, row in pairs(rows) do table.insert(list, {p.Name:lower(), row}) end
-		table.sort(list, function(a, b) return a[1] < b[1] end)
-		return list
-	end
-
-	-- features with their own settings
-	local drops, isKid = {}, {}
-
-	local function layout()
-		-- smaller title and menu on narrow (portrait) screens
-		local narrow = window.Size.X.Offset < 420
-		local titleWidth = narrow and 26 or 100
-		local side = narrow and 70 or 82
-		local left = 8 + side + 6
-		header.Text = narrow and "⚡" or "⚡ AntiLag"
-		header.Size = UDim2.fromOffset(titleWidth, 34)
-		box.Position = UDim2.fromOffset(8 + titleWidth + 4, 8)
-		box.Size = UDim2.new(1, -(8 + titleWidth + 4 + 48), 0, 34)
-		chips.Size = UDim2.new(0, side, 1, -(TOP + 8))
+	local function relayout()
+		local side = window.Size.X.Offset < 420 and 94 or 116
+		local left = 8 + side + 8
+		box.Position, box.Size = UDim2.fromOffset(8, TOP), UDim2.fromOffset(side, 30)
+		chips.Position = UDim2.fromOffset(8, TOP + 36)
+		-- short screens: hide the profile so more categories fit
+		profile.Visible = window.Size.Y.Offset >= 340
+		chips.Size = UDim2.new(0, side, 1, -(TOP + 36 + (profile.Visible and 46 or 8)))
+		profile.Position, profile.Size = UDim2.new(0, 8, 1, -44), UDim2.fromOffset(side, 40)
+		line.Position, line.Size = UDim2.fromOffset(left - 4, TOP), UDim2.new(0, 1, 1, -(TOP + 8))
 		panel.Position = UDim2.fromOffset(left, TOP)
-		panel.Size = UDim2.new(1, -(left + 6), 1, -(TOP + 34))
+		panel.Size = UDim2.new(1, -(left + 4), 1, -(TOP + 30))
 		if ui.gamePage then ui.gamePage.Position, ui.gamePage.Size = panel.Position, panel.Size end
-		result.Position = UDim2.new(0, left, 1, -32)
-		result.Size = UDim2.new(1, -(left + 8), 0, 28)
-
-		local width = window.Size.X.Offset - left - 6
-		local columns = math.clamp(math.floor(width / 125), 2, 3)
-		local inner = width - EDGE * 2 - 4 -- 4 = scrollbar
-		local cell = math.floor((inner - GAP * (columns - 1)) / columns)
-		local column, y, tallest = 0, EDGE, 0
-
-		local function newLine()
-			if column > 0 then
-				y += tallest + GAP
-				column, tallest = 0, 0
-			end
-		end
-		local function put(obj, height, full, plain)
-			if not obj.Visible then return end
-			if full or column >= columns then newLine() end
-			obj.Position = UDim2.fromOffset(EDGE + column * (cell + GAP), y)
-			obj.Size = UDim2.fromOffset(full and inner or cell, height)
-			if not plain then
-				local corner = obj:FindFirstChildOfClass("UICorner")
-				if corner then corner.CornerRadius = UDim.new(0, 10) end
-				outline(obj)
-			end
-			column = full and columns or column + 1
-			tallest = math.max(tallest, height)
-		end
-
-		put(empty, 30, true, true)
-		for _, group in ipairs(groups) do
-			put(group.header, 16, true, true)
-			local parents = {}
-			for _, entry in ipairs(group.items) do
-				local obj = entry[1]
-				if drops[obj] then
-					table.insert(parents, obj)
-				elseif not isKid[obj] then
-					put(obj, wide[obj] and 36 or TILE, wide[obj])
-				end
-			end
-			-- features with settings: one full row + arrow button
-			for _, obj in ipairs(parents) do
-				local drop = drops[obj]
-				local show = obj.Visible
-				drop.arrow.Visible = show
-				if show then
-					put(obj, TILE, true)
-					obj.Size = UDim2.fromOffset(inner - 40, TILE)
-					drop.arrow.Position = UDim2.fromOffset(EDGE + inner - 36, obj.Position.Y.Offset)
-					drop.arrow.Text = drop.open and "⌃" or "⌄"
-				end
-				for _, kid in ipairs(drop.kids) do
-					kid.Visible = show and drop.open
-					if kid.Visible then
-						put(kid, 34, true)
-						kid.Position += UDim2.fromOffset(14, 0)
-						kid.Size -= UDim2.fromOffset(14, 0)
-					end
-				end
-				if drop.onShow then drop.onShow(show and drop.open) end
-			end
-			if group.name == "Players" then
-				newLine()
-				for _, entry in ipairs(sortedRows()) do put(entry[2], 92) end
-			end
-		end
-		newLine()
-		panel.CanvasSize = UDim2.fromOffset(0, y)
-	end
-
-	local function dropdown(parent, kids, onShow)
-		if not (parent and kids) then return nil end
-		local drop = {kids = kids, onShow = onShow, open = false}
-		drop.arrow = make("TextButton", panel, {
-			Size = UDim2.fromOffset(36, TILE), Text = "⌄", TextSize = 18,
-			TextColor3 = white, Font = Enum.Font.GothamBold, BackgroundColor3 = blue,
-		})
-		outline(drop.arrow)
-		drops[parent] = drop
-		for _, kid in ipairs(kids) do
-			isKid[kid] = true
-			kid.Parent = panel
-		end
-		local function toggle()
-			drop.open = not drop.open
-			layout()
-		end
-		press(drop.arrow, toggle)
-		return toggle
-	end
-
-	dropdown(autoBtn, {timeRow})
-	dropdown(overBtn, {limitRow})
-	dropdown(ui.stream, {ui.outfit})
-	dropdown(ui.minimap, {ui.mapRange, ui.mapFilter, ui.monster})
-	dropdown(ui.fakeLag, {ui.lagLevel})
-
-	local queued = false
-	local function queueLayout()
-		if queued then return end
-		queued = true
-		task.defer(function()
-			queued = false
-			if alive then layout() end
-		end)
+		result.Position = UDim2.new(0, left, 1, -28)
+		result.Size = UDim2.new(1, -(left + 8), 0, 24)
 	end
 
 	local selected = "All"
 	local chipButtons = {}
-	local names = {"All", "Game", "FPS", "Auto", "Visual", "Movement", "Fun", "Players", "Server", "Active"}
+	local names = {
+		{"All", "🏠"}, {"Game", "🎮"}, {"FPS", "🚀"}, {"Auto", "💤"}, {"Visual", "👁"}, {"Movement", "🏃"},
+		{"Fun", "🎭"}, {"Players", "👥"}, {"Server", "🌐"}, {"Active", "✅"}, {"Settings", "⚙️"},
+	}
 
 	local function isOn(obj)
-		if obj == ui.preset then return hub.preset() ~= "Default" end
+		if obj == ui.preset then return hub.preset ~= nil and hub.preset() ~= "Default" end
 		if obj == ui.cap then return extra.cap > 0 end
 		return obj:GetAttribute("On") == true
-			or (obj:IsA("TextButton") and obj.Text:find(": ON", 1, true) ~= nil)
 	end
 
-	-- words shown on the tile can be searched too
+	-- words shown on the row can be searched too
 	local function shownText(obj)
+		if not (obj:IsA("TextButton") or obj:IsA("TextLabel")) then return "" end
 		return (obj:GetAttribute("Label") or obj.Text):lower()
 	end
 
-	local function filter()
+	function filter()
 		local query = {}
 		for word in box.Text:lower():gmatch("%S+") do table.insert(query, word) end
 		wipe.Visible = box.Text ~= ""
 		local total = 0
-		for _, group in ipairs(groups) do
+		for _, section in ipairs(sections) do
 			local shown = 0
-			for _, entry in ipairs(group.items) do
+			local closed = section.closed and #query == 0
+			for _, entry in ipairs(section.items) do
 				local obj = entry[1]
-				local visible
+				local match
 				if #query > 0 then
-					local words = entry[2] .. " " .. group.name:lower() .. " " .. shownText(obj)
-					visible = true
+					local words = entry[2] .. " " .. section.tab:lower() .. " " .. shownText(obj)
+					match = true
 					for _, word in ipairs(query) do
-						if not words:find(word, 1, true) then visible = false break end
+						if not words:find(word, 1, true) then match = false break end
 					end
 				elseif selected == "Active" then
-					visible = isOn(obj)
+					match = isOn(obj)
 				else
-					visible = selected == "All" or selected == group.name
+					match = selected == "All" or selected == section.tab
 				end
-				obj.Visible = visible
-				if visible then shown += 1 end
+				obj.Visible = match and not closed
+				if match then shown += 1 end
 			end
-			-- no titles while typing, so matches appear right under the search box
-			group.header.Visible = shown > 0 and #query == 0
+			section.card.Visible = shown > 0
+			section.arrow.Text = closed and "▶" or "▼"
 			total += shown
 		end
-		for _, row in pairs(rows) do row.Visible = countLabel.Visible end
 		empty.Visible = total == 0
 		for name, chip in pairs(chipButtons) do
 			local active = name == selected and (#query == 0 or selected == "Game")
 			chip.BackgroundTransparency = active and 0 or 1
 			chip.TextColor3 = active and white or muted
 		end
-		layout()
 		panel.CanvasPosition = Vector2.new()
 
 		local games = selected == "Game" and ui.gamePage ~= nil
@@ -4113,10 +4379,12 @@ feature("Menu", function()
 		end
 	end
 
-	for i, name in ipairs(names) do
+	for i, entry in ipairs(names) do
+		local name = entry[1]
 		local chip = make("TextButton", chips, {
-			Size = UDim2.new(1, -5, 0, 34), Text = name, LayoutOrder = i,
-			TextSize = 12, Font = Enum.Font.GothamBold, BackgroundColor3 = accent,
+			Size = UDim2.new(1, -4, 0, 28), Text = "  " .. entry[2] .. "  " .. name, LayoutOrder = i,
+			TextSize = 12, Font = Enum.Font.GothamBold, BackgroundColor3 = Color3.fromRGB(58, 46, 110),
+			TextXAlignment = Enum.TextXAlignment.Left,
 		})
 		chipButtons[name] = chip
 		press(chip, function()
@@ -4128,20 +4396,106 @@ feature("Menu", function()
 	connect(box:GetPropertyChangedSignal("Text"), filter)
 	press(wipe, function() box.Text = "" end)
 
-	-- redo the grid when the screen rotates or players join / leave
-	connect(window:GetPropertyChangedSignal("Size"), queueLayout)
-	connect(panel.ChildAdded, queueLayout)
-	connect(panel.ChildRemoved, queueLayout)
+	-- redo the layout when the screen rotates or the window is maximized
+	connect(window:GetPropertyChangedSignal("Size"), relayout)
 
 	-- keep the small windows and the icon above the big box
 	for _, child in ipairs(gui:GetChildren()) do
 		if child == icon then child.ZIndex = 8
-		elseif child:IsA("TextButton") then child.ZIndex = 9 -- autoclick target
+		elseif child:IsA("TextButton") then child.ZIndex = 9 -- minimap
 		elseif child == bar then child.ZIndex = 2
 		elseif child ~= window and child:IsA("GuiObject") then child.ZIndex = 5
 		end
 	end
+	relayout()
 	filter()
+end)
+
+-- Restore: bring back what was ON, then keep saving (one file per game)
+feature("Restore", function()
+	local HttpService = game:GetService("HttpService")
+	local FILE = "AntiLagHub_settings_" .. game.PlaceId .. ".json"
+	local toggles = {
+		bar = infoBtn, bright = brightBtn, auto = autoBtn, over = overBtn, guard = ui.guard,
+		xray = ui.xray, minimap = ui.minimap, monster = ui.monster, antiFling = ui.antiFling,
+		fakeLag = ui.fakeLag, wasd = ui.wasd, stream = ui.stream, afk = afkBtn,
+	}
+	-- AFK goes last: it blacks out the screen
+	local ORDER = {"bar", "bright", "auto", "over", "guard", "xray", "minimap", "monster",
+		"antiFling", "fakeLag", "wasd", "stream", "afk"}
+	local ready, last = false, ""
+
+	local function current()
+		local d = {minutes = minutes, limit = limit, preset = hub.preset and hub.preset() or "Default",
+			x = window.Position.X.Offset, y = window.Position.Y.Offset, values = {}}
+		for key, button in pairs(toggles) do d[key] = button:GetAttribute("On") == true end
+		for key, value in pairs(hub.values) do d.values[key] = value.get() end
+		return HttpService:JSONEncode(d)
+	end
+
+	local function saveNow()
+		if not (ready and writefile) then return end
+		local ok, now = pcall(current)
+		if ok and now ~= last and pcall(writefile, FILE, now) then last = now end
+	end
+	hub.saveNow = saveNow
+
+	local function restoreAll(d)
+		if tonumber(d.x) and tonumber(d.y) then place(window, d.x, d.y) end
+		if not prefs.remember then return end
+		-- after Auto Load the character may not be there yet
+		local waited = 0
+		while alive and not me.Character and waited < 15 do waited += task.wait(0.5) end
+		task.wait(1)
+		if not alive then return end
+
+		minutes = math.clamp(tonumber(d.minutes) or 5, 1, 60)
+		limit = math.clamp(tonumber(d.limit) or 2200, 500, 6000)
+		refresh()
+		if hub.usePreset and (d.preset == "Low" or d.preset == "Medium" or d.preset == "High") then
+			while busy and alive do task.wait(0.2) end
+			if alive then hub.usePreset(d.preset) end
+		end
+		local values = type(d.values) == "table" and d.values or {}
+		for key, value in pairs(values) do
+			local target = hub.values[key]
+			if target and key ~= "scripts" then pcall(target.set, value) end
+		end
+		for _, key in ipairs(ORDER) do
+			local button = toggles[key]
+			if alive and button and type(d[key]) == "boolean"
+				and (button:GetAttribute("On") == true) ~= d[key] then
+				task.spawn(ui.handlers[button])
+			end
+		end
+		if alive and hub.values.scripts and type(values.scripts) == "table" then
+			hub.values.scripts.set(values.scripts)
+		end
+		task.wait(2)
+	end
+
+	task.spawn(function()
+		local ok, d = pcall(function()
+			local source = isfile(FILE) and FILE or "AntiLagHub_settings.json"
+			return isfile(source) and HttpService:JSONDecode(readfile(source))
+		end)
+		if ok and type(d) == "table" then
+			local done, problem = pcall(restoreAll, d)
+			if not done then warn("AntiLagHub [Restore]: " .. tostring(problem)) end
+		end
+		ready = true
+		while alive do
+			saveNow()
+			task.wait(1.5)
+		end
+	end)
+
+	local previous = env.AntiLagHub
+	env.AntiLagHub = function()
+		saveNow()
+		ready = false
+		previous()
+	end
 end)
 
 if #failed > 0 then
