@@ -1,3 +1,6 @@
+-- GANTI dengan link "Raw" GitHub awak
+local SCRIPT_URL = "https://raw.githubusercontent.com/USERNAME/REPO/main/AntiLagHub.lua"
+
 -- Autoload: wait for the game, then queue for the next teleport
 if not game:IsLoaded() then game.Loaded:Wait() end
 while not game:GetService("Players").LocalPlayer do task.wait() end
@@ -6,21 +9,21 @@ do
 	local g = (getgenv and getgenv()) or _G
 	local queue = queue_on_teleport or (syn and syn.queue_on_teleport)
 	if not g.AntiLagQueued then
-		if queue and readfile and isfile and isfile("AntiLagHub.lua") then
+		if queue and not SCRIPT_URL:find("USERNAME/REPO", 1, true) then
 			g.AntiLagQueued = true
-			queue('loadstring(readfile("AntiLagHub.lua"))()')
+			queue(('loadstring(game:HttpGet("%s"))()'):format(SCRIPT_URL))
 		else
-			warn("AntiLagHub: teleport autoload unavailable or file not found")
+			warn("AntiLagHub: teleport autoload unavailable or SCRIPT_URL not set")
 		end
 	end
 end
 
--- AntiLag Hub v3 (local effects only)
+-- AntiLag Hub v3.7 (local effects only)
 local ICON_ID = "" -- optional: "rbxassetid://YOUR_IMAGE_ID"
 local HUB_W, HUB_H = 520, 480 -- saiz maksimum kotak hub (auto kecil ikut skrin)
 
 local env = (getgenv and getgenv()) or _G
-if env.AntiLagHub then env.AntiLagHub() end
+if env.AntiLagHub then pcall(env.AntiLagHub) end
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -233,7 +236,7 @@ end)
 
 -- Extra settings (saved per game)
 local EXTRA_FILE = "AntiLagHub_extra_" .. game.PlaceId .. ".json"
-local extra = {friend = true, antiAfk = false, rejoin = false, autoPreset = false, cap = 0, keep = {}, esp = false}
+local extra = {friend = true, antiAfk = false, rejoin = false, autoPreset = false, cap = 0, keep = {}}
 pcall(function()
 	if isfile(EXTRA_FILE) then
 		local data = game:GetService("HttpService"):JSONDecode(readfile(EXTRA_FILE))
@@ -254,14 +257,17 @@ local function isEffect(v)
 	return isRawEffect(v) and not extra.keep[v.Name]
 end
 
+-- kerja dipecahkan: maksimum 4 ms setiap frame supaya tak tersangkut
 local function each(fn)
-	local n = 0
+	local t = os.clock()
 	for _, root in ipairs({workspace, Lighting}) do
 		for _, v in ipairs(root:GetDescendants()) do
 			if not alive then return end
 			pcall(fn, v)
-			n += 1
-			if n % 500 == 0 then task.wait() end
+			if os.clock() - t > 0.004 then
+				task.wait()
+				t = os.clock()
+			end
 		end
 	end
 end
@@ -655,15 +661,18 @@ local savedType
 local yaw, pitch, dist, pinchFrom = 0, -0.3, 15, 15
 local touches, rightDown = {}, false
 
-local function follow()
+local smooth
+local function follow(dt)
 	local cam = workspace.CurrentCamera
 	local root = viewing and rootOf(viewing)
 	if not (cam and root) then return end
 	cam.CameraType = Enum.CameraType.Scriptable
 	local target = root.Position + Vector3.new(0, 2, 0)
-	cam.CFrame = CFrame.new(target) * CFrame.fromOrientation(pitch, yaw, 0)
+	if not smooth or (smooth - target).Magnitude > 30 then smooth = target end
+	smooth = smooth:Lerp(target, math.min(1, dt * 20))
+	cam.CFrame = CFrame.new(smooth) * CFrame.fromOrientation(pitch, yaw, 0)
 		* CFrame.new(0, 0, dist)
-	cam.Focus = CFrame.new(target)
+	cam.Focus = CFrame.new(smooth)
 end
 
 local function zoom(value) dist = math.clamp(value, 4, 2000) end
@@ -882,8 +891,19 @@ section(cheat, "PLAYERS", 10)
 countLabel.LayoutOrder = 11
 stopBtn.LayoutOrder = 12
 
+-- Setiap modul dijalankan berasingan: elak had 200 local Luau,
+-- dan kalau satu modul error, yang lain tetap jalan
+local failed = {}
+local function feature(name, fn)
+	local ok, err = pcall(fn)
+	if not ok then
+		table.insert(failed, name)
+		warn("AntiLagHub [" .. name .. "]: " .. tostring(err))
+	end
+end
+
 -- Streaming Mode (only your screen changes)
-do
+feature("Streaming", function()
 	local LOOKS = { -- edit these catalog IDs if you like
 		21070012, -- Dominus Empyreus
 		48545806, -- Dominus Frigidus
@@ -1078,11 +1098,11 @@ do
 		if streaming then stop() end
 		closeStream()
 	end
-end
+end)
 
 -- FPS presets, server tools, saved settings
 local hub = {}
-do
+feature("Server", function()
 	local HttpService = game:GetService("HttpService")
 	local TeleportService = game:GetService("TeleportService")
 
@@ -1243,275 +1263,491 @@ do
 	else
 		status.Text = "Settings cannot be saved on this executor"
 	end
-end
+end)
 
--- Autoclick
-do
-	local HttpService = game:GetService("HttpService")
+-- Autoclick Pro (tetingkap sendiri, boleh drag mana-mana) | F6 = start/stop (PC)
+feature("Autoclick", function()
+	if env.AutoClickPro then pcall(env.AutoClickPro) env.AutoClickPro = nil end -- tutup versi berasingan
+
+	local Players = game:GetService("Players")
+	local RunService = game:GetService("RunService")
+	local UIS = game:GetService("UserInputService")
 	local GuiService = game:GetService("GuiService")
+	local TweenService = game:GetService("TweenService")
+	local HttpService = game:GetService("HttpService")
+	local me = Players.LocalPlayer
 	local VIM
 	pcall(function() VIM = game:GetService("VirtualInputManager") end)
 
-	local cfg = {cps = 10, double = false, max = 0, minutes = 0, delay = 2, marker = true, tool = false}
-	local running, token, count = false, 0, 0
+	local NORMAL_MAX, TURBO_MAX, PER_FRAME, FINGER = 30, 1000, 50, 9001
+	local METHODS = {"Touch", "Mouse", "Tool", "Jump"}
+	local cfg = {cps = 10, turbo = false, double = false, max = 0, minutes = 0, delay = 2,
+		marker = true, method = "Touch", targets = 1}
 
-	local ac = make("Frame", gui, {
-		Position = UDim2.fromOffset(280, 40), Size = UDim2.fromOffset(200, 300),
-		BackgroundTransparency = 1, Visible = false,
-	})
-	local acScale = Instance.new("UIScale", ac)
-	local head = make("TextButton", ac, {
-		Size = UDim2.new(1, -34, 0, 30), Text = "Autoclick", TextColor3 = white,
-		TextSize = 13, Font = Enum.Font.GothamBold, AutoButtonColor = false,
-		BackgroundColor3 = accent,
-	})
-	local closeBtn = make("TextButton", ac, {
-		Position = UDim2.new(1, -30, 0, 0), Size = UDim2.fromOffset(30, 30),
-		Text = "X", TextColor3 = white, TextSize = 13, Font = Enum.Font.GothamBold,
-		BackgroundColor3 = red,
-	})
-	local body = make("ScrollingFrame", ac, {
-		Position = UDim2.fromOffset(0, 32), Size = UDim2.new(1, 0, 1, -32),
-		BackgroundColor3 = dark, BackgroundTransparency = 0.1, CanvasSize = UDim2.new(),
-		AutomaticCanvasSize = Enum.AutomaticSize.Y,
-		ScrollingDirection = Enum.ScrollingDirection.Y, ScrollBarThickness = 5,
-	})
-	make("UIListLayout", body, {Padding = UDim.new(0, 6),
-		HorizontalAlignment = Enum.HorizontalAlignment.Center,
-		SortOrder = Enum.SortOrder.LayoutOrder})
-	make("UIPadding", body, {PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8)})
-	draggable(head, ac)
+	local white, dark = Color3.fromRGB(236, 237, 242), Color3.fromRGB(17, 18, 23)
+	local CARD, BTN = Color3.fromRGB(28, 30, 39), Color3.fromRGB(40, 43, 56)
+	local PURPLE, BLUE, CYAN = Color3.fromRGB(124, 92, 255), Color3.fromRGB(0, 150, 200), Color3.fromRGB(0, 220, 255)
+	local RED, muted = Color3.fromRGB(205, 70, 86), Color3.fromRGB(140, 143, 162)
 
-	local function line(class, position, text, color)
-		return make(class, body, {
-			Size = UDim2.new(1, -18, 0, 32), LayoutOrder = position, Text = text,
-			TextSize = 13, TextColor3 = white, TextWrapped = true,
-			Font = Enum.Font.GothamMedium, BackgroundColor3 = color,
-		})
+	local conns = {}
+	local function connect(signal, fn) table.insert(conns, signal:Connect(fn)) end
+
+	local gui = Instance.new("ScreenGui")
+	gui.Name, gui.ResetOnSpawn, gui.DisplayOrder = "AutoClickPro", false, 1001
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	gui.Parent = (gethui and gethui()) or me:WaitForChild("PlayerGui")
+
+	-- UI helpers
+	local function make(class, parent, props, radius)
+		local o = Instance.new(class)
+		o.BorderSizePixel = 0
+		Instance.new("UICorner", o).CornerRadius = UDim.new(0, radius or 10)
+		if class == "TextLabel" or class == "TextButton" then
+			o.Text, o.TextColor3, o.TextSize, o.Font = "", white, 12, Enum.Font.GothamBold
+		end
+		if class == "TextButton" then o.AutoButtonColor = false end
+		for k, v in pairs(props) do o[k] = v end
+		o.Parent = parent
+		return o
+	end
+	local function gradient(o, a, b)
+		local g = Instance.new("UIGradient")
+		g.Color, g.Parent = ColorSequence.new(a, b), o
+		return g
+	end
+	local function stroke(o)
+		local s = Instance.new("UIStroke")
+		s.Thickness, s.Color = 1.5, white
+		s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		s.Parent = o
+		gradient(s, PURPLE, CYAN)
+	end
+	local function label(parent, text, size, props)
+		local l = make("TextLabel", parent, {BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1),
+			Text = text, TextSize = size})
+		for k, v in pairs(props or {}) do l[k] = v end
+		return l
+	end
+	local function press(button, fn)
+		connect(button.Activated, function()
+			beep()
+			local s = button:FindFirstChildOfClass("UIScale") or Instance.new("UIScale", button)
+			s.Scale = 0.92
+			TweenService:Create(s, TweenInfo.new(0.2, Enum.EasingStyle.Back), {Scale = 1}):Play()
+			fn()
+		end)
+	end
+	local function place(target, x, y)
+		local s = gui.AbsoluteSize
+		target.Position = UDim2.fromOffset(
+			math.clamp(x, 0, math.max(0, s.X - target.Size.X.Offset)),
+			math.clamp(y, 0, math.max(0, s.Y - target.Size.Y.Offset)))
+	end
+	local function isPointer(i)
+		return i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1
+	end
+	local function draggable(handle, target, onTap)
+		local drag, start, origin, moved
+		connect(handle.InputBegan, function(i)
+			if isPointer(i) then
+				drag, start, moved = i, i.Position, false
+				origin = target.AbsolutePosition - gui.AbsolutePosition
+			end
+		end)
+		connect(UIS.InputChanged, function(i)
+			if not drag then return end
+			if i == drag or (drag.UserInputType == Enum.UserInputType.MouseButton1
+				and i.UserInputType == Enum.UserInputType.MouseMovement) then
+				local d = i.Position - start
+				if d.Magnitude > 8 then moved = true end
+				if moved then place(target, origin.X + d.X, origin.Y + d.Y) end
+			end
+		end)
+		connect(UIS.InputEnded, function(i)
+			if drag and (i == drag or (i.UserInputType == Enum.UserInputType.MouseButton1
+				and drag.UserInputType == i.UserInputType)) then
+				if not moved and onTap then onTap() end
+				drag = nil
+			end
+		end)
 	end
 
-	-- target marker: drag it onto the spot to click
-	local marker = make("TextButton", gui, {
-		Position = UDim2.new(0.5, -18, 0.5, -18), Size = UDim2.fromOffset(36, 36),
-		Text = "+", TextSize = 26, TextColor3 = white, Font = Enum.Font.GothamBold,
-		BackgroundColor3 = red, BackgroundTransparency = 0.4, Visible = false,
-	})
-	draggable(marker, marker)
+	-- Window
+	local win = make("Frame", gui, {Position = UDim2.fromOffset(60, 8), BackgroundColor3 = dark,
+		BackgroundTransparency = 0.04, Visible = false}, 16)
+	stroke(win)
+	local top = make("Frame", win, {Position = UDim2.fromOffset(8, 8), Size = UDim2.new(1, -16, 0, 34),
+		BackgroundColor3 = Color3.new(1, 1, 1)})
+	gradient(top, PURPLE, BLUE)
+	local head = make("TextButton", top, {Size = UDim2.new(1, -66, 1, 0), BackgroundTransparency = 1,
+		Text = "⚡ AutoClick Pro", TextSize = 13})
+	draggable(head, win)
+	local function headButton(text, x)
+		return make("TextButton", top, {Position = UDim2.new(1, x, 0, 4), Size = UDim2.fromOffset(26, 26),
+			Text = text, BackgroundColor3 = dark, BackgroundTransparency = 0.4}, 8)
+	end
+	local minBtn, closeBtn = headButton("–", -60), headButton("✕", -30)
 
-	local status = line("TextLabel", 1, "Ready", Color3.fromRGB(28, 30, 39))
-	local startBtn = line("TextButton", 2, "Start", green)
-	local refreshers = {}
-	local function paint()
-		for _, f in ipairs(refreshers) do f() end
-		marker.Visible = ac.Visible and cfg.marker and not cfg.tool and not running
-		startBtn.Text = running and "Stop" or "Start"
-		startBtn.BackgroundColor3 = running and red or green
+	local body = make("ScrollingFrame", win, {Position = UDim2.fromOffset(0, 48), Size = UDim2.new(1, 0, 1, -100),
+		BackgroundTransparency = 1, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ScrollingDirection = Enum.ScrollingDirection.Y, ScrollBarThickness = 3})
+	local layout = Instance.new("UIListLayout", body)
+	layout.Padding, layout.SortOrder = UDim.new(0, 6), Enum.SortOrder.LayoutOrder
+	layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+
+	local order, refreshers = 0, {}
+	local paint, toggleRun
+	local function card(class, height)
+		order += 1
+		return make(class, body, {Size = UDim2.new(1, -18, 0, height), LayoutOrder = order,
+			BackgroundColor3 = CARD})
 	end
 
-	local function stepRow(position, key, low, high, step, format)
-		local row = line("TextLabel", position, "", Color3.fromRGB(28, 30, 39))
+	local stat = card("Frame", 62)
+	local big = label(stat, "0", 30, {Size = UDim2.new(0.45, 0, 0, 40), TextColor3 = CYAN, Font = Enum.Font.GothamBlack})
+	label(stat, "CPS dihantar", 10, {Position = UDim2.fromOffset(0, 40), Size = UDim2.new(0.45, 0, 0, 14), TextColor3 = muted})
+	local status = label(stat, "Ready", 12, {Position = UDim2.fromScale(0.45, 0), Size = UDim2.new(0.55, -6, 1, 0), TextWrapped = true})
+
+	-- Slider kelajuan
+	local slideCard = card("Frame", 50)
+	local speedText = label(slideCard, "", 12, {Size = UDim2.new(1, 0, 0, 24)})
+	local track = make("TextButton", slideCard, {Position = UDim2.fromOffset(14, 24), Size = UDim2.new(1, -28, 0, 22),
+		BackgroundTransparency = 1})
+	local rail = make("Frame", track, {AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromScale(0, 0.5),
+		Size = UDim2.new(1, 0, 0, 6), BackgroundColor3 = BTN})
+	local fill = make("Frame", rail, {BackgroundColor3 = Color3.new(1, 1, 1)})
+	gradient(fill, PURPLE, CYAN)
+	local knob = make("Frame", rail, {AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(16, 16),
+		BackgroundColor3 = white}, 8)
+	local sliding
+	local function slide(x)
+		local frac = math.clamp((x - rail.AbsolutePosition.X) / math.max(1, rail.AbsoluteSize.X), 0, 1)
+		cfg.cps = math.max(1, math.floor(frac * (cfg.turbo and TURBO_MAX or NORMAL_MAX) + 0.5))
+		paint()
+	end
+	connect(track.InputBegan, function(i)
+		if isPointer(i) then
+			sliding, body.ScrollingEnabled = i, false
+			slide(i.Position.X)
+		end
+	end)
+	connect(UIS.InputChanged, function(i)
+		if sliding and (i == sliding or i.UserInputType == Enum.UserInputType.MouseMovement) then slide(i.Position.X) end
+	end)
+	connect(UIS.InputEnded, function(i)
+		if sliding and (i == sliding or i.UserInputType == Enum.UserInputType.MouseButton1) then
+			sliding, body.ScrollingEnabled = nil, true
+		end
+	end)
+
+	local function toggleRow(key, title, after)
+		local b = card("TextButton", 32)
+		label(b, title, 12, {Position = UDim2.fromOffset(12, 0), Size = UDim2.new(1, -56, 1, 0),
+			TextXAlignment = Enum.TextXAlignment.Left})
+		local sw = make("Frame", b, {AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0),
+			Size = UDim2.fromOffset(32, 18)}, 9)
+		local dot = make("Frame", sw, {Size = UDim2.fromOffset(14, 14), BackgroundColor3 = white}, 7)
+		table.insert(refreshers, function()
+			sw.BackgroundColor3 = cfg[key] and PURPLE or BTN
+			dot.Position = UDim2.fromOffset(cfg[key] and 16 or 2, 2)
+		end)
+		press(b, function()
+			cfg[key] = not cfg[key]
+			if after then after() end
+			paint()
+		end)
+	end
+
+	local function buttonRow(names, onPick, isActive)
+		local row = card("Frame", 30)
+		row.BackgroundTransparency = 1
+		for i, name in ipairs(names) do
+			local b = make("TextButton", row, {Size = UDim2.new(1 / #names, -4, 1, 0),
+				Position = UDim2.new((i - 1) / #names, 2, 0, 0), Text = tostring(name)}, 8)
+			press(b, function() onPick(name) paint() end)
+			table.insert(refreshers, function() b.BackgroundColor3 = isActive(name) and PURPLE or BTN end)
+		end
+	end
+
+	local function stepper(key, low, high, step, format)
+		local row = card("Frame", 32)
+		local text = label(row, "", 12)
 		for i, sign in ipairs({-1, 1}) do
-			local b = make("TextButton", row, {
-				Size = UDim2.fromOffset(32, 32), Position = UDim2.new(i - 1, -32 * (i - 1), 0, 0),
-				Text = sign < 0 and "-" or "+", TextSize = 20, TextColor3 = white,
-				BackgroundColor3 = blue,
-			})
+			local b = make("TextButton", row, {Size = UDim2.fromOffset(32, 32), TextSize = 18,
+				Position = UDim2.new(i - 1, -32 * (i - 1), 0, 0), Text = sign < 0 and "−" or "+",
+				BackgroundColor3 = BTN})
 			press(b, function()
 				cfg[key] = math.clamp(cfg[key] + sign * step, low, high)
 				paint()
 			end)
 		end
-		table.insert(refreshers, function() row.Text = format(cfg[key]) end)
+		table.insert(refreshers, function() text.Text = format(cfg[key]) end)
 	end
 
-	stepRow(3, "cps", 1, 30, 1, function(v) return v .. " clicks/s" end)
-	local typeBtn = line("TextButton", 4, "", blue)
-	stepRow(5, "max", 0, 10000, 100, function(v) return v == 0 and "No click limit" or "Max " .. v end)
-	stepRow(6, "minutes", 0, 120, 1, function(v) return v == 0 and "No timer" or "Stop: " .. v .. " min" end)
-	stepRow(7, "delay", 0, 10, 1, function(v) return "Delay " .. v .. " s" end)
-	local markBtn = line("TextButton", 8, "", blue)
-	local resetBtn = line("TextButton", 9, "Center Target", blue)
-	table.insert(refreshers, function()
-		typeBtn.Text = cfg.double and "Type: Double" or "Type: Single"
-		markBtn.Text = cfg.marker and "Target: Shown" or "Target: Hidden"
-	end)
+	toggleRow("turbo", "⚡ Turbo Bypass")
+	buttonRow({10, 30, 100, 1000}, function(v)
+		if v > NORMAL_MAX then cfg.turbo = true end
+		cfg.cps = v
+	end, function(v) return cfg.cps == v end)
+	buttonRow(METHODS, function(v) toggleRun(false) cfg.method = v end, function(v) return cfg.method == v end)
+	stepper("targets", 1, 5, 1, function(v) return "Target: " .. v end)
+	stepper("max", 0, 10000, 100, function(v) return v == 0 and "Had klik: tiada" or "Had klik: " .. v end)
+	stepper("minutes", 0, 120, 1, function(v) return v == 0 and "Timer: tiada" or "Timer: " .. v .. " min" end)
+	stepper("delay", 0, 10, 1, function(v) return "Delay mula: " .. v .. " s" end)
+	toggleRow("double", "Double Click")
+	toggleRow("marker", "Tunjuk Target")
 
-	local function over(obj, x, y)
-		if not obj.Visible then return false end
-		local p, s = obj.AbsolutePosition, obj.AbsoluteSize
-		return x >= p.X and x <= p.X + s.X and y >= p.Y and y <= p.Y + s.Y
+	local startBtn = make("TextButton", win, {Position = UDim2.new(0, 8, 1, -48), Size = UDim2.new(1, -16, 0, 40),
+		BackgroundColor3 = Color3.new(1, 1, 1)}, 12)
+	local startColor = gradient(startBtn, PURPLE, BLUE)
+	local startText = label(startBtn, "", 15)
+
+	local mini = make("TextButton", gui, {Position = UDim2.new(1, -80, 0.55, 0), Size = UDim2.fromOffset(58, 58),
+		BackgroundColor3 = PURPLE, Visible = false, ZIndex = 3}, 29)
+	stroke(mini)
+	local openBtn = make("TextButton", gui, {Position = UDim2.new(0, 10, 0.6, 0), Size = UDim2.fromOffset(40, 40),
+		Text = "AC", BackgroundColor3 = BTN, Visible = false}, 20)
+	stroke(openBtn)
+
+	local markers = {}
+	for i = 1, 5 do
+		local m = make("TextButton", gui, {Position = UDim2.new(0.5, 30 + (i - 1) * 46, 0.5, -20),
+			Size = UDim2.fromOffset(40, 40), Text = tostring(i), TextSize = 16,
+			BackgroundColor3 = PURPLE, BackgroundTransparency = 0.4, ZIndex = 4}, 20)
+		stroke(m)
+		draggable(m, m)
+		markers[i] = m
 	end
 
-	local FINGER = 9001 -- separate from the player's own fingers
-	local heldTool, heldAt
+	-- Enjin klik
+	local running, count, acc, index = false, 0, 0, 0
+	local startAt, lastCount, lastTime = 0, 0, 0
+	local held
 
-	-- let go of anything the autoclicker is still pressing
+	local function pointer(method, p, down)
+		if method == "Touch" then
+			VIM:SendTouchEvent(FINGER, down and 0 or 2, p.X, p.Y)
+		else
+			VIM:SendMouseButtonEvent(p.X, p.Y, 0, down, game, 0)
+		end
+	end
 	local function release()
-		if heldTool then
-			pcall(function() heldTool:Deactivate() end)
-			heldTool = nil
+		local h = held
+		held = nil
+		if not h then return end
+		pcall(function()
+			if h.tool then h.tool:Deactivate() else pointer(h.method, h.pos, false) end
+		end)
+	end
+	local function over(o, p)
+		local a, s = o.AbsolutePosition, o.AbsoluteSize
+		return o.Visible and p.X >= a.X and p.X <= a.X + s.X and p.Y >= a.Y and p.Y <= a.Y + s.Y
+	end
+	-- jump: terus suruh karakter lompat (hanya bila kaki atas lantai)
+	local lastJump = 0
+	local function jump()
+		local hum = me.Character and me.Character:FindFirstChildOfClass("Humanoid")
+		if not hum or hum.FloorMaterial == Enum.Material.Air or os.clock() - lastJump < 0.15 then
+			return "air"
 		end
-		if heldAt then
-			pcall(function() VIM:SendTouchEvent(FINGER, 2, heldAt.X, heldAt.Y) end)
-			heldAt = nil
+		lastJump = os.clock()
+		hum:ChangeState(Enum.HumanoidStateType.Jumping)
+		return "ok"
+	end
+	local function onJumpButton(p)
+		local pg = me:FindFirstChildOfClass("PlayerGui")
+		local touch = pg and pg:FindFirstChild("TouchGui")
+		local button = touch and touch:FindFirstChild("JumpButton", true)
+		return button ~= nil and over(button, p)
+	end
+
+	local function down()
+		if cfg.method == "Jump" then return jump() end
+		if cfg.method == "Tool" then
+			local tool = me.Character and me.Character:FindFirstChildOfClass("Tool")
+			if not tool then return "notool" end
+			held = {tool = tool}
+			tool:Activate()
+		else
+			index = index % cfg.targets + 1
+			local m = markers[index]
+			local p = m.AbsolutePosition + m.AbsoluteSize / 2
+			if over(win, p) or over(mini, p) or over(openBtn, p)
+				or over(window, p) or over(icon, p) then return "hub" end
+			if onJumpButton(p) then return jump() end -- target atas butang jump Roblox
+			p += Vector2.new(0, GuiService:GetGuiInset().Y)
+			held = {method = cfg.method, pos = p}
+			pointer(cfg.method, p, true)
 		end
+		return "ok"
 	end
 
 	local function stop(message)
 		running = false
-		token += 1
 		release()
-		status.Text = message or "Stopped"
+		big.Text, status.Text = "0", message or "Berhenti"
 		paint()
 	end
-
-	local function tap(x, y)
-		if cfg.tool then
-			local char = me.Character
-			local tool = char and char:FindFirstChildOfClass("Tool")
-			if not tool then return false end
-			heldTool = tool
-			tool:Activate()
-			task.wait()
-			release()
-			return true
+	function toggleRun(on)
+		if on == nil then on = not running end
+		if not on then
+			if running then stop() end
+			return
 		end
-		local inset = GuiService:GetGuiInset()
-		heldAt = Vector2.new(x, y + inset.Y)
-		VIM:SendTouchEvent(FINGER, 0, heldAt.X, heldAt.Y)
-		task.wait()
-		release()
-		return true
-	end
-
-	local function start()
-		running, count = true, 0
-		token += 1
-		local mine = token
+		running, count, acc, index, lastCount = true, 0, 0, 0, 0
+		startAt = os.clock() + cfg.delay
+		lastTime = startAt
+		status.Text = "Mula..."
 		paint()
-		task.spawn(function()
-			for left = cfg.delay, 1, -1 do
-				status.Text = "Start in " .. left
-				task.wait(1)
-				if mine ~= token or not alive then return end
-			end
-			local began = os.clock()
-			while alive and mine == token do
-				local c = marker.AbsolutePosition + marker.AbsoluteSize / 2
-				if not cfg.tool and (over(window, c.X, c.Y) or over(ac, c.X, c.Y) or over(icon, c.X, c.Y)) then
-					stop("Move target off the hub")
-					return
-				end
-				local waiting = false
-				for _ = 1, cfg.double and 2 or 1 do
-					local ok, done = pcall(tap, c.X, c.Y)
-					if not ok then
-						stop(cfg.tool and "Tool cannot activate" or "Touch not supported, try Tool")
-						return
-					end
-					if mine ~= token then return end
-					if not done then waiting = true break end
-					count += 1
-					if cfg.max > 0 and count >= cfg.max then stop("Done: " .. count) return end
-				end
-				if cfg.minutes > 0 and os.clock() - began >= cfg.minutes * 60 then
-					stop("Time up: " .. count)
-					return
-				end
-				status.Text = waiting and "Equip a tool" or "Clicks: " .. count
-				task.wait(1 / cfg.cps)
-			end
-		end)
 	end
 
-	local function toggle()
-		if running then stop() else start() end
-	end
-	press(startBtn, toggle)
-	press(typeBtn, function() cfg.double = not cfg.double paint() end)
-	press(markBtn, function() cfg.marker = not cfg.marker paint() end)
-	press(resetBtn, function()
-		local s = gui.AbsoluteSize
-		place(marker, s.X / 2 - 18, s.Y / 2 - 18)
-	end)
-	local methodBtn = line("TextButton", 2, "", blue)
-	table.insert(refreshers, function()
-		methodBtn.Text = cfg.tool and "Method: Tool" or "Method: Touch"
-	end)
-	press(methodBtn, function()
-		if running then stop() end
-		cfg.tool = not cfg.tool
-		paint()
-	end)
-
-	local function open(on)
-		if on then
-			ac.Visible = true
-			ac.Size = UDim2.fromOffset(200, math.min(352, gui.AbsoluteSize.Y * 0.75))
-			place(ac, ac.Position.X.Offset, ac.Position.Y.Offset)
-			-- hub besar: sorok dulu supaya target tak terlindung (tekan ikon petir untuk buka)
-			windowOpen = false
-			window.Visible = false
-			acScale.Scale = 0.6
-			tween(acScale, 0.25, {Scale = 1}, Enum.EasingStyle.Back)
+	connect(RunService.Heartbeat, function(dt)
+		if not running then return end
+		local now = os.clock()
+		if now < startAt then
+			status.Text = "Mula dalam " .. math.ceil(startAt - now)
+			return
+		end
+		acc += math.min(dt, 0.1) * cfg.cps * (cfg.double and 2 or 1)
+		local n
+		if cfg.turbo then
+			-- turbo: tekan + lepas serentak, banyak klik setiap frame
+			n = math.floor(acc)
+			acc -= n
+			n = math.min(n, PER_FRAME)
 		else
-			ac.Visible = false -- autoclick keeps running
+			-- biasa: tahan satu frame (paling serasi dengan game)
+			if held then release() return end
+			n = acc >= 1 and 1 or 0
+			acc = math.min(acc - n, 1)
 		end
-		paint()
+		local waiting = false
+		for _ = 1, n do
+			local ok, res = pcall(down)
+			if not ok then stop("Kaedah tak disokong, cuba yang lain") return end
+			if res == "hub" then stop("Alih target dari GUI") return end
+			if res == "notool" then waiting = true break end
+			if res == "air" then continue end
+			count += 1
+			if cfg.turbo then release() end
+			if cfg.max > 0 and count >= cfg.max then stop("Siap: " .. count) return end
+			if os.clock() - now > 0.006 then break end -- elak game sangkut
+		end
+		if cfg.minutes > 0 and now - startAt >= cfg.minutes * 60 then stop("Masa tamat: " .. count) return end
+		if now - lastTime >= 0.5 then
+			local real = math.floor((count - lastCount) / (now - lastTime) + 0.5)
+			big.Text, mini.Text = tostring(real), "■\n" .. real
+			status.Text = waiting and "Equip tool dulu" or "Klik: " .. count
+			lastCount, lastTime = count, now
+		end
+	end)
+
+	function paint()
+		if not cfg.turbo then cfg.cps = math.min(cfg.cps, NORMAL_MAX) end
+		for _, f in ipairs(refreshers) do f() end
+		local frac = cfg.cps / (cfg.turbo and TURBO_MAX or NORMAL_MAX)
+		fill.Size, knob.Position = UDim2.fromScale(frac, 1), UDim2.fromScale(frac, 0.5)
+		speedText.Text = "Kelajuan: " .. cfg.cps .. " CPS"
+		for i, m in ipairs(markers) do
+			m.Visible = win.Visible and cfg.marker and not running and cfg.method ~= "Tool" and cfg.method ~= "Jump" and i <= cfg.targets
+		end
+		startText.Text = running and "■  STOP" or "▶  START"
+		startColor.Color = running and ColorSequence.new(RED, Color3.fromRGB(150, 40, 90))
+			or ColorSequence.new(PURPLE, BLUE)
+		mini.Text = running and "■" or "▶"
+		mini.BackgroundColor3 = running and RED or PURPLE
 	end
+
+	local function resize()
+		local h = gui.AbsoluteSize.Y
+		win.Size = UDim2.fromOffset(250, math.clamp((h > 0 and h or 380) - 16, 220, 440))
+	end
+	connect(gui:GetPropertyChangedSignal("AbsoluteSize"), resize)
+	resize()
+
+	press(startBtn, function() toggleRun() end)
+	press(minBtn, function()
+		win.Visible, mini.Visible, openBtn.Visible = false, true, true
+		paint()
+	end)
+	draggable(mini, mini, function() toggleRun() end) -- tap = start/stop, drag = alih
+	draggable(openBtn, openBtn, function()
+		win.Visible, mini.Visible, openBtn.Visible = true, false, false
+		paint()
+	end)
+	connect(UIS.InputBegan, function(i, used)
+		if not used and i.KeyCode == Enum.KeyCode.F6 then toggleRun() end
+	end)
 
 	local closeClick = env.AntiLagHub
 	env.AntiLagHub = function()
-		if running then stop() end
+		running = false
+		release()
+		for _, c in ipairs(conns) do c:Disconnect() end
+		gui:Destroy()
 		closeClick()
 	end
-
-	section(cheat, "AUTOCLICK", -2)
-	local openBtn = cheatButton("Open Autoclick", 0, blue)
-	openBtn.LayoutOrder = -1
-	ui.clicker = openBtn
-	press(openBtn, function() open(not ac.Visible) end)
-	press(closeBtn, function() open(false) end)
-	table.insert(refreshers, function()
-		openBtn.Text = running and "Autoclick: ON (open)" or "Open Autoclick"
-		openBtn.BackgroundColor3 = running and green or blue
+	press(closeBtn, function()
+		toggleRun(false)
+		win.Visible, mini.Visible, openBtn.Visible = false, false, false
+		paint()
 	end)
-	paint()
 
-	-- save autoclick settings per game (never starts by itself)
-	local FILE = "AntiLagHub_autoclick_" .. game.PlaceId .. ".json"
-	if writefile and readfile and isfile then
-		local ok, d = pcall(function()
-			local source = isfile(FILE) and FILE or "AntiLagHub_autoclick.json"
-			return isfile(source) and HttpService:JSONDecode(readfile(source))
-		end)
-		if ok and type(d) == "table" then
-			for key, value in pairs(cfg) do
-				if type(d[key]) == type(value) then cfg[key] = d[key] end
+	-- butang dalam hub
+	local hubBtn = cheatButton("Open Autoclick", 0, blue)
+	ui.clicker = hubBtn
+	press(hubBtn, function()
+		win.Visible, mini.Visible, openBtn.Visible = true, false, false
+		windowOpen = false
+		window.Visible = false
+		resize()
+		place(win, win.Position.X.Offset, win.Position.Y.Offset)
+		paint()
+	end)
+	table.insert(refreshers, function()
+		hubBtn.Text = running and "Autoclick: ON (open)" or "Open Autoclick"
+		hubBtn.BackgroundColor3 = running and green or blue
+	end)
+
+	-- Simpan setting ikut game
+	local FILE = "AutoClickPro_" .. game.PlaceId .. ".json"
+	local canSave = writefile and readfile and isfile
+	if canSave then
+		pcall(function()
+			if not isfile(FILE) then return end
+			local d = HttpService:JSONDecode(readfile(FILE))
+			for k, v in pairs(cfg) do
+				if type(d[k]) == type(v) then cfg[k] = d[k] end
 			end
-			if tonumber(d.x) and tonumber(d.y) then
-				marker.Position = UDim2.fromOffset(d.x, d.y)
-			end
-			paint()
-		end
-		task.spawn(function()
-			local last = ""
-			while alive do
-				task.wait(3)
-				local data = table.clone(cfg)
-				if marker.Position.X.Scale == 0 then
-					data.x, data.y = marker.Position.X.Offset, marker.Position.Y.Offset
-				end
-				local now = HttpService:JSONEncode(data)
-				if now ~= last and pcall(writefile, FILE, now) then last = now end
+			for i, p in ipairs(d.pos or {}) do
+				if markers[i] and type(p) == "table" then markers[i].Position = UDim2.fromOffset(p[1], p[2]) end
 			end
 		end)
 	end
-end
+	cfg.targets = math.clamp(math.floor(cfg.targets), 1, 5)
+	cfg.cps = math.clamp(math.floor(cfg.cps), 1, TURBO_MAX)
+	if not table.find(METHODS, cfg.method) then cfg.method = "Touch" end
+	paint()
+
+	if canSave then
+		task.spawn(function()
+			while gui.Parent do
+				task.wait(3)
+				local data = table.clone(cfg)
+				data.pos = {}
+				for i, m in ipairs(markers) do
+					local p = m.Position
+					data.pos[i] = p.X.Scale == 0 and {p.X.Offset, p.Y.Offset} or false
+				end
+				pcall(function() writefile(FILE, HttpService:JSONEncode(data)) end)
+			end
+		end)
+	end
+end)
 
 -- Extras: notifications, friend alert, benchmark, whitelist,
 -- FPS cap, auto preset, anti-AFK, auto rejoin, animation, close button
-local function extras()
+feature("Extras", function()
 	local HttpService = game:GetService("HttpService")
 	local TeleportService = game:GetService("TeleportService")
 	local GuiService = game:GetService("GuiService")
@@ -1755,7 +1991,6 @@ local function extras()
 	end)
 
 	toggle("Friend Alert", "friend", 20)
-	toggle("ESP Kawan", "esp", 23)
 
 	-- Anti-AFK
 	toggle("Anti-AFK", "antiAfk", 21)
@@ -1771,17 +2006,19 @@ local function extras()
 	-- Auto rejoin after a disconnect
 	toggle("Auto Rejoin", "rejoin", 22)
 	local rejoining = false
-	connect(GuiService.ErrorMessageChanged, function(message)
-		if not extra.rejoin or rejoining or message == "" then return end
-		local ok, kind = pcall(function() return GuiService:GetErrorType().Name end)
-		if ok and kind:find("Teleport") then return end
-		rejoining = true
-		notify("Disconnect: rejoin dalam 5 saat")
-		task.wait(5)
-		if alive and extra.rejoin then
-			pcall(function() TeleportService:Teleport(game.PlaceId, me) end)
-		end
-		rejoining = false
+	pcall(function()
+		connect(GuiService.ErrorMessageChanged, function(message)
+			if not extra.rejoin or rejoining or message == "" then return end
+			local ok, kind = pcall(function() return GuiService:GetErrorType().Name end)
+			if ok and kind:find("Teleport") then return end
+			rejoining = true
+			notify("Disconnect: rejoin dalam 5 saat")
+			task.wait(5)
+			if alive and extra.rejoin then
+				pcall(function() TeleportService:Teleport(game.PlaceId, me) end)
+			end
+			rejoining = false
+		end)
 	end)
 
 	-- Borders
@@ -1811,117 +2048,775 @@ local function extras()
 		shutdown()
 	end)
 
-	notify("AntiLag Hub v3 sedia")
-end
-extras()
+	notify("AntiLag Hub v3.7 sedia")
+end)
 
--- ESP Kawan: highlight, nama, jarak dan HP untuk kawan Roblox sahaja
-do
-	local marks, friends = {}, {}
+-- Memory Guard: buang effect/texture baru sebelum bertimbun, dan fix memory leak
+feature("MemoryGuard", function()
+	local render
+	pcall(function() render = settings().Rendering end)
 
-	local function drop(p)
-		local m = marks[p]
-		if not m then return end
-		m.glow:Destroy()
-		m.tag:Destroy()
-		marks[p] = nil
-	end
-
-	local function clearAll()
-		for p in pairs(marks) do drop(p) end
-	end
-
-	local function isFriend(p)
-		if friends[p] == nil then
-			friends[p] = false
-			task.spawn(function()
-				local ok, yes = pcall(function() return me:IsFriendsWith(p.UserId) end)
-				if ok then
-					friends[p] = yes
-				else
-					task.wait(10) -- try again later
-					friends[p] = nil
-				end
-			end)
-		end
-		return friends[p]
-	end
-
-	local function mark(p, char, root)
-		local m = marks[p]
-		if m and m.root == root and m.glow.Parent and m.tag.Parent then return m end
-		drop(p)
-		local glow = Instance.new("Highlight")
-		glow.Name, glow.Adornee = "AntiLagESP", char
-		glow.FillColor, glow.OutlineColor = accent, Color3.fromRGB(0, 220, 255)
-		glow.FillTransparency, glow.DepthMode = 0.7, Enum.HighlightDepthMode.AlwaysOnTop
-		glow.Parent = char
-		local tag = Instance.new("BillboardGui")
-		tag.Name, tag.Adornee, tag.AlwaysOnTop = "AntiLagESP", root, true
-		tag.Size, tag.StudsOffset = UDim2.fromOffset(170, 32), Vector3.new(0, 3.5, 0)
-		local text = make("TextLabel", tag, {
-			Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, TextColor3 = white,
-			TextSize = 12, Font = Enum.Font.GothamBold, TextStrokeTransparency = 0.3, Text = "",
-		})
-		tag.Parent = root
-		m = {root = root, glow = glow, tag = tag, text = text}
-		marks[p] = m
-		return m
-	end
-
-	local function update()
-		local mine = me.Character and me.Character:FindFirstChild("HumanoidRootPart")
-		for _, p in ipairs(Players:GetPlayers()) do
-			local char = p ~= me and p.Character
-			local root = char and char:FindFirstChild("HumanoidRootPart")
-			if root and isFriend(p) then
-				local m = mark(p, char, root)
-				local hum = char:FindFirstChildOfClass("Humanoid")
-				local info = {}
-				if mine then
-					table.insert(info, math.floor((root.Position - mine.Position).Magnitude) .. " studs")
-				end
-				if hum then table.insert(info, "HP " .. math.floor(hum.Health)) end
-				m.text.Text = (streaming and "Player" or p.DisplayName) .. "\n" .. table.concat(info, " | ")
-			else
-				drop(p)
+	-- lepaskan objek yang game dah buang (sebelum ini "saved" pegang terus)
+	local function prune()
+		for obj, props in pairs(saved) do
+			local anchor = props.Parent or obj
+			if obj ~= render and not anchor:IsDescendantOf(game) then
+				saved[obj] = nil
 			end
 		end
 	end
 
-	task.spawn(function()
-		while alive do
-			if extra.esp then pcall(update) else clearAll() end
-			task.wait(0.25)
+	local on, base, removed = false, 0, 0
+	local pending, links = {}, {}
+
+	local function trim(v)
+		if (isEffect(v) and not v:IsA("PostEffect"))
+			or ((v:IsA("Decal") or v:IsA("SurfaceAppearance")) and not inUse(v)) then
+			v:Destroy()
+			removed += 1
+		end
+	end
+
+	-- maksimum 1 ms setiap frame
+	connect(RunService.Heartbeat, function()
+		local t = os.clock()
+		while #pending > 0 and os.clock() - t < 0.001 do
+			pcall(trim, table.remove(pending))
 		end
 	end)
-	connect(Players.PlayerRemoving, function(p)
-		drop(p)
-		friends[p] = nil
-	end)
-	connect(ui.esp.Activated, function()
-		task.defer(function()
-			if extra.esp then result.Text = "ESP aktif: kawan Roblox sahaja" end
+
+	ui.guard = item("TextButton", 32, "", red)
+	setToggle(ui.guard, "Memory Guard", false)
+
+	press(ui.guard, function()
+		on = not on
+		setToggle(ui.guard, "Memory Guard", on)
+		for _, c in ipairs(links) do c:Disconnect() end
+		links = {}
+		table.clear(pending)
+		if not on then return end
+
+		base, removed = memory(), 0
+		for _, root in ipairs({workspace, Lighting}) do
+			local c = root.DescendantAdded:Connect(function(v)
+				if isRawEffect(v) or v:IsA("Decal") or v:IsA("SurfaceAppearance") then
+					table.insert(pending, v)
+				end
+			end)
+			table.insert(links, c)
+			table.insert(conns, c)
+		end
+		task.spawn(function()
+			while busy and on do task.wait(0.2) end
+			if on then
+				run(function()
+					each(trim)
+					result.Text = "Memory Guard aktif"
+				end)
+			end
 		end)
 	end)
 
-	local closeEsp = env.AntiLagHub
-	env.AntiLagHub = function()
-		clearAll()
-		closeEsp()
+	task.spawn(function()
+		while alive do
+			task.wait(5)
+			if not afk then prune() end -- AFK sorok player sementara
+			if on then
+				setToggle(ui.guard, ("Guard %+dMB"):format(memory() - base), true)
+			end
+		end
+	end)
+end)
+
+-- X-Ray: dinding jadi lut sinar (skrin anda sahaja)
+feature("XRay", function()
+	local on, link = false, nil
+
+	local function isBody(v)
+		local m = v:FindFirstAncestorOfClass("Model")
+		return m ~= nil and m:FindFirstChildOfClass("Humanoid") ~= nil
 	end
-end
+	local function apply(v)
+		if on and v:IsA("BasePart") and not v:IsA("Terrain") and not isBody(v) then
+			v.LocalTransparencyModifier = 0.65
+		end
+	end
+	local function off()
+		on = false
+		if link then link:Disconnect() link = nil end
+		for _, v in ipairs(workspace:GetDescendants()) do
+			if v:IsA("BasePart") and not isBody(v) then v.LocalTransparencyModifier = 0 end
+		end
+	end
+
+	ui.xray = item("TextButton", 32, "", red)
+	setToggle(ui.xray, "X-Ray", false)
+	press(ui.xray, function()
+		if on then
+			off()
+		else
+			on = true
+			link = workspace.DescendantAdded:Connect(function(v) task.defer(pcall, apply, v) end)
+			table.insert(conns, link)
+			task.spawn(each, apply)
+		end
+		setToggle(ui.xray, "X-Ray", on)
+	end)
+
+	local previous = env.AntiLagHub
+	env.AntiLagHub = function()
+		if on then off() end
+		previous()
+	end
+end)
+
+-- Minimap + Monster Detector
+feature("Minimap", function()
+	local SIZE, ranges, pick = 150, {100, 250, 600}, 2
+	local R = SIZE / 2
+	local MODES, mode = {"Keduanya", "Lawan", "Team"}, 1
+	local MATE, ENEMY = Color3.fromRGB(80, 170, 255), Color3.fromRGB(255, 82, 96)
+	local FRIEND, CYAN = Color3.fromRGB(85, 255, 136), Color3.fromRGB(0, 220, 255)
+	local MONSTER, NPC = Color3.fromRGB(255, 140, 40), Color3.fromRGB(255, 214, 74)
+
+	local function words(list)
+		local t = {}
+		for w in list:gmatch("%S+") do t[w] = true end
+		return t
+	end
+	-- kalau ada monster tak dikesan, tambah namanya di sini (huruf kecil)
+	local MONSTER_WORDS = words([[monster enemy killer murderer ghost hantu zombie infected
+		entity demon creature beast boss mob rush ambush seek seeker figure screech piggy
+		granny rake slender jeff clown nightmare hunter a60 a120]])
+	local WEAPON_WORDS = words("knife hammer bat axe machete chainsaw scythe cleaver")
+
+	local function hit(name, list)
+		name = name:gsub("(%l)(%u)", "%1 %2"):lower()
+		for w in name:gmatch("%w+") do
+			if list[w] or list[(w:gsub("%d+$", ""))] or list[(w:gsub("s$", ""))] then return true end
+		end
+		return false
+	end
+
+	local function round(o)
+		o:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(1, 0)
+		return o
+	end
+	local function center(class, parent, w, h, props)
+		local o = make(class, parent, props)
+		o.AnchorPoint, o.Position = Vector2.new(0.5, 0.5), UDim2.fromScale(0.5, 0.5)
+		o.Size = UDim2.fromOffset(w, h)
+		return round(o)
+	end
+	local function ring(parent, color, thickness, alpha)
+		local s = Instance.new("UIStroke")
+		s.Color, s.Thickness, s.Transparency = color, thickness, alpha or 0
+		s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		s.Parent = parent
+		return s
+	end
+
+	local map = make("TextButton", gui, {
+		Position = UDim2.new(1, -SIZE - 12, 0, 36), Size = UDim2.fromOffset(SIZE, SIZE),
+		Text = "", BackgroundColor3 = white, BackgroundTransparency = 0.12,
+		AutoButtonColor = false, Visible = false,
+	})
+	round(map)
+	local shade = Instance.new("UIGradient", map)
+	shade.Color, shade.Rotation = ColorSequence.new(Color3.fromRGB(45, 39, 76), dark), 90
+	local edge = Instance.new("UIGradient", ring(map, white, 2))
+	edge.Color, edge.Rotation = ColorSequence.new(accent, CYAN), 45
+
+	for _, d in ipairs({SIZE * 0.62, SIZE * 0.31}) do
+		ring(center("Frame", map, d, d, {BackgroundTransparency = 1}), white, 1, 0.85)
+	end
+	for _, s in ipairs({{1, SIZE - 16}, {SIZE - 16, 1}}) do
+		center("Frame", map, s[1], s[2], {BackgroundColor3 = white, BackgroundTransparency = 0.92})
+	end
+	for _, angle in ipairs({-35, 35}) do
+		local len, rad = R - 8, math.rad(angle)
+		local beam = center("Frame", map, 2, len, {BackgroundColor3 = CYAN, Rotation = angle})
+		beam.Position = UDim2.new(0.5, math.sin(rad) * len / 2, 0.5, -math.cos(rad) * len / 2)
+		local fade = Instance.new("UIGradient", beam)
+		fade.Transparency, fade.Rotation = NumberSequence.new(1, 0.2), 90
+	end
+
+	local north = center("TextLabel", map, 15, 15, {
+		Text = "N", TextColor3 = white, TextSize = 9, Font = Enum.Font.GothamBold,
+		BackgroundColor3 = accent, ZIndex = 3,
+	})
+	local arrow = center("TextLabel", map, 20, 20, {
+		Text = "▲", TextColor3 = white, TextSize = 16, Font = Enum.Font.GothamBold,
+		BackgroundTransparency = 1, TextStrokeTransparency = 0.4, ZIndex = 4,
+	})
+	local info = center("TextLabel", map, 128, 18, {
+		Text = "", TextColor3 = white, TextSize = 10, Font = Enum.Font.GothamBold,
+		BackgroundColor3 = dark, ZIndex = 5,
+	})
+	info.Position = UDim2.fromScale(0.5, 1)
+	ring(info, accent, 1, 0.3)
+
+	-- senarai ancaman terdekat (bawah skrin)
+	local alertBox = make("TextLabel", gui, {
+		AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -90),
+		Size = UDim2.fromOffset(300, 25), BackgroundColor3 = dark,
+		BackgroundTransparency = 0.2, TextColor3 = MONSTER, TextSize = 12,
+		Font = Enum.Font.GothamBold, Text = "", Visible = false,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+	})
+
+	local function nextRange()
+		pick = pick % #ranges + 1
+		if ui.mapRange then ui.mapRange.Text = "Jarak: " .. ranges[pick] .. " studs" end
+	end
+	draggable(map, map, nextRange) -- tap = tukar jarak
+
+	local dots, friends = {}, {}
+	-- pulangkan: kawan/team?, satu team?
+	local function side(p)
+		if friends[p] == nil then
+			friends[p] = false
+			task.spawn(function()
+				local ok, yes = pcall(function() return me:IsFriendsWith(p.UserId) end)
+				friends[p] = ok and yes
+			end)
+		end
+		local teams = not me.Neutral and not p.Neutral
+		local mate = teams and p.TeamColor == me.TeamColor
+		return mate or (not teams and friends[p] == true), mate
+	end
+
+	local scanOn, found, links, threats = false, {}, {}, {}
+
+	-- player yang jadi monster/killer: ikut nama team atau senjata dipegang
+	local function isKiller(p, friendly)
+		if not scanOn or friendly then return false end
+		if p.Team and hit(p.Team.Name, MONSTER_WORDS) then return true end
+		local tool = p.Character and p.Character:FindFirstChildOfClass("Tool")
+		return tool ~= nil and hit(tool.Name, WEAPON_WORDS)
+	end
+
+	local function partOf(m)
+		return m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart
+			or m:FindFirstChildWhichIsA("BasePart", true)
+	end
+
+	local function check(m)
+		if not (scanOn and m:IsA("Model") and m:IsDescendantOf(workspace)) or found[m] then return end
+		local a = m
+		while a and a ~= workspace do
+			if Players:GetPlayerFromCharacter(a) then return end
+			a = a.Parent
+		end
+		local hum = m:FindFirstChildOfClass("Humanoid") or m:FindFirstChildOfClass("AnimationController")
+		local folder = m.Parent ~= workspace and m.Parent.Name or ""
+		local named = hit(m.Name, MONSTER_WORDS) or (hum ~= nil and hit(folder, MONSTER_WORDS))
+		if not (hum or named) then return end
+		local part = partOf(m)
+		if not part then return end
+		-- tanpa Humanoid: hanya dikira bila ia bergerak (elak prop)
+		found[m] = {named = named, still = not hum, start = part.Position}
+	end
+
+	local alerted = setmetatable({}, {__mode = "k"})
+	task.spawn(function()
+		while alive do
+			local dt = task.wait(0.25)
+			local list, mine = {}, rootOf(me)
+			if scanOn and mine then
+				for m, e in pairs(found) do
+					local part = m:IsDescendantOf(workspace) and partOf(m)
+					if not part or Players:GetPlayerFromCharacter(m) then
+						found[m] = nil
+					else
+						local pos = part.Position
+						e.still = e.still and (pos - e.start).Magnitude < 3
+						local d = (pos - mine.Position).Magnitude
+						if e.pos and d < 150 and ((e.pos - mine.Position).Magnitude - d) / dt > 6 then
+							e.chase = os.clock() + 2
+						end
+						e.pos = pos
+						local hum = m:FindFirstChildOfClass("Humanoid")
+						if not e.still and not (hum and hum.Health <= 0 and hum.MaxHealth > 0) then
+							local chase = (e.chase or 0) > os.clock()
+							table.insert(list, {key = m, part = part, name = m.Name, d = d, chase = chase,
+								kind = (e.named or chase) and "MONSTER" or "NPC"})
+						end
+					end
+				end
+				for _, p in ipairs(Players:GetPlayers()) do
+					local root = p ~= me and rootOf(p)
+					if root and isKiller(p, (side(p))) then
+						table.insert(list, {key = p, kind = "KILLER",
+							name = streaming and "Player" or p.DisplayName,
+							d = (root.Position - mine.Position).Magnitude})
+					end
+				end
+			end
+			table.sort(list, function(a, b)
+				local na, nb = a.kind == "NPC", b.kind == "NPC"
+				if na ~= nb then return nb end
+				return a.d < b.d
+			end)
+			threats = list
+			local lines = {}
+			for i, t in ipairs(list) do
+				if t.kind ~= "NPC" and not alerted[t.key] then
+					alerted[t.key] = true
+					beep()
+				end
+				if i <= 3 then
+					lines[i] = ("%s | %s | %d studs%s"):format(t.kind, t.name, math.floor(t.d),
+						t.chase and " | MENGEJAR" or "")
+				end
+			end
+			alertBox.Visible = #lines > 0
+			if #lines > 0 then
+				alertBox.Text = table.concat(lines, "\n")
+				alertBox.Size = UDim2.fromOffset(300, 10 + 15 * #lines)
+				alertBox.TextColor3 = list[1].kind == "NPC" and NPC or MONSTER
+			end
+		end
+	end)
+
+	local function dot(p)
+		if dots[p] then return dots[p] end
+		local f = center("Frame", map, 8, 8, {ZIndex = 2})
+		local face = round(make("ImageLabel", f, {
+			Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false,
+		}))
+		dots[p] = {frame = f, face = face, ring = ring(f, dark, 1.5)}
+		return dots[p]
+	end
+
+	local marks = {}
+	local heading, range = nil, ranges[pick]
+	local function update(dt)
+		local cam, mine = workspace.CurrentCamera, rootOf(me)
+		if not (cam and mine) then return end
+		local flat = cam.CFrame.LookVector * Vector3.new(1, 0, 1)
+		if flat.Magnitude >= 0.01 then
+			heading = heading and heading:Lerp(flat.Unit, math.min(1, dt * 18)) or flat.Unit
+			if heading.Magnitude < 0.1 then heading = flat.Unit end
+		end
+		if not heading then return end
+		local f = heading.Unit
+		local function screen(o)
+			return Vector2.new(o.Z * f.X - o.X * f.Z, -(o.X * f.X + o.Z * f.Z))
+		end
+		local smooth = math.min(1, dt * 14)
+		range += (ranges[pick] - range) * smooth
+
+		local n = screen(Vector3.new(0, 0, -1)) * (R - 1)
+		north.Position = UDim2.new(0.5, n.X, 0.5, n.Y)
+		local look = screen(mine.CFrame.LookVector)
+		arrow.Rotation = math.deg(math.atan2(look.X, -look.Y))
+
+		local nearby = 0
+		for _, p in ipairs(Players:GetPlayers()) do
+			if p ~= me then
+				local d, root = dot(p), rootOf(p)
+				local friendly, mate = side(p)
+				local show = root ~= nil and (MODES[mode] == "Keduanya" or (MODES[mode] == "Team") == friendly)
+				d.frame.Visible = show
+				if show then
+					local v = screen(root.Position - mine.Position) / range * (R - 10)
+					local far = v.Magnitude > R - 10
+					if far then v = v.Unit * (R - 10) else nearby += 1 end
+					d.pos = d.pos and d.pos:Lerp(v, smooth) or v
+
+					local killer = isKiller(p, friendly)
+					local color = mate and MATE or (friendly and FRIEND or (killer and MONSTER or ENEMY))
+					local avatar = friendly and not far and not streaming
+					if avatar and d.face.Image == "" then
+						d.face.Image = ("rbxthumb://type=AvatarHeadShot&id=%d&w=48&h=48"):format(p.UserId)
+					end
+					d.face.Visible = avatar
+
+					local size = avatar and 16 or (killer and 11) or (far and 6 or 8)
+					d.frame.Size = UDim2.fromOffset(size, size)
+					d.frame.Rotation = friendly and 0 or 45
+					d.frame:FindFirstChildOfClass("UICorner").CornerRadius =
+						friendly and UDim.new(1, 0) or UDim.new(0, 2)
+					d.frame.BackgroundColor3 = color
+					d.frame.BackgroundTransparency = far and 0.45 or 0
+					d.ring.Color = avatar and color or dark
+					d.frame.Position = UDim2.new(0.5, d.pos.X, 0.5, d.pos.Y)
+				else
+					d.pos = nil
+				end
+			end
+		end
+
+		-- monster (!) dan NPC (titik kuning)
+		local used = 0
+		for _, t in ipairs(threats) do
+			if t.part and t.part.Parent and used < 30 then
+				used += 1
+				local m = marks[used] or center("TextLabel", map, 12, 12, {
+					TextColor3 = dark, TextSize = 10, Font = Enum.Font.GothamBlack, ZIndex = 3,
+				})
+				marks[used] = m
+				local v = screen(t.part.Position - mine.Position) / range * (R - 10)
+				local far = v.Magnitude > R - 10
+				if far then v = v.Unit * (R - 10) end
+				local big = t.kind ~= "NPC"
+				local size = big and (far and 10 or 13) or (far and 5 or 7)
+				m.Size = UDim2.fromOffset(size, size)
+				m.Text = big and "!" or ""
+				m.BackgroundColor3 = big and MONSTER or NPC
+				m.Position = UDim2.new(0.5, v.X, 0.5, v.Y)
+				m.Visible = true
+			end
+		end
+		for i = used + 1, #marks do marks[i].Visible = false end
+		info.Text = ("%d studs | %s %d"):format(ranges[pick], MODES[mode], nearby)
+	end
+
+	connect(Players.PlayerRemoving, function(p)
+		if dots[p] then dots[p].frame:Destroy() dots[p] = nil end
+		friends[p] = nil
+	end)
+	connect(RunService.RenderStepped, function(dt)
+		if map.Visible then pcall(update, dt) end
+	end)
+
+	ui.minimap = item("TextButton", 32, "", red)
+	setToggle(ui.minimap, "Minimap", false)
+	press(ui.minimap, function()
+		map.Visible = not map.Visible
+		setToggle(ui.minimap, "Minimap", map.Visible)
+	end)
+
+	ui.mapRange = item("TextButton", 32, "Jarak: " .. ranges[pick] .. " studs", blue)
+	press(ui.mapRange, nextRange)
+
+	ui.mapFilter = item("TextButton", 32, "Map: Keduanya", blue)
+	press(ui.mapFilter, function()
+		mode = mode % #MODES + 1
+		ui.mapFilter.Text = "Map: " .. MODES[mode]
+	end)
+
+	ui.monster = item("TextButton", 32, "", red)
+	setToggle(ui.monster, "Monster Detector", false)
+	press(ui.monster, function()
+		scanOn = not scanOn
+		setToggle(ui.monster, "Monster Detector", scanOn)
+		for _, c in ipairs(links) do c:Disconnect() end
+		links, found, threats = {}, {}, {}
+		if not scanOn then return end
+		local c = workspace.DescendantAdded:Connect(function(v)
+			if v:IsA("Model") then
+				task.delay(0.2, check, v)
+			elseif v:IsA("Humanoid") then
+				task.delay(0.2, check, v.Parent)
+			end
+		end)
+		links[1] = c
+		table.insert(conns, c)
+		task.spawn(each, function(v)
+			if v:IsA("Model") then check(v) end
+		end)
+	end)
+end)
+
+-- Emote FE (orang lain nampak): emote Roblox + emote pada avatar anda
+feature("Emote", function()
+	-- {label, nama dalam script Animate, ID R15, ID R6, ulang}
+	local DEFAULTS = {
+		{"Wave", "wave", 507770239, 128777973},
+		{"Point", "point", 507770453, 128853357},
+		{"Cheer", "cheer", 507770677, 129423030},
+		{"Laugh", "laugh", 507770818, 129423131},
+		{"Dance 1", "dance", 507771019, 182435998, true},
+		{"Dance 2", "dance2", 507776043, 182436842, true},
+		{"Dance 3", "dance3", 507777268, 182436935, true},
+	}
+	local cache, cacheFor, track = {}, nil, nil
+
+	local function body()
+		local char = me.Character
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		return char, hum, hum and hum:FindFirstChildOfClass("Animator")
+	end
+	local function stopEmote()
+		if track then pcall(function() track:Stop(0.15) end) track = nil end
+	end
+
+	local function playDefault(e)
+		local char, hum, animator = body()
+		if not animator then return end
+		stopEmote()
+		local id = "rbxassetid://" .. (hum.RigType == Enum.HumanoidRigType.R6 and e[4] or e[3])
+		local animate = char:FindFirstChild("Animate")
+		local folder = animate and animate:FindFirstChild(e[2])
+		local own = folder and folder:FindFirstChildOfClass("Animation")
+		if own then id = own.AnimationId end
+		if cacheFor ~= animator then cache, cacheFor = {}, animator end
+		if not cache[id] then
+			local a = Instance.new("Animation")
+			a.AnimationId = id
+			cache[id] = animator:LoadAnimation(a)
+		end
+		track = cache[id]
+		track.Priority = Enum.AnimationPriority.Action
+		track.Looped = e[5] == true
+		track:Play(0.15)
+	end
+
+	local function equipped()
+		local _, hum = body()
+		local names = {}
+		if hum then
+			pcall(function()
+				local desc = hum:FindFirstChildOfClass("HumanoidDescription") or hum:GetAppliedDescription()
+				for name in pairs(desc:GetEmotes()) do table.insert(names, name) end
+			end)
+		end
+		table.sort(names)
+		return names
+	end
+
+	local function playEquipped(name)
+		local _, hum, animator = body()
+		if not animator then return end
+		stopEmote()
+		local got
+		local c = animator.AnimationPlayed:Connect(function(t) got = t end)
+		local ok, done = pcall(function() return hum:PlayEmote(name) end)
+		task.wait()
+		c:Disconnect()
+		if ok and done then
+			track = got
+		else
+			result.Text = "Emote tak boleh dimainkan (berdiri diam dulu)"
+		end
+	end
+
+	connect(RunService.Heartbeat, function()
+		if not track then return end
+		local _, hum = body()
+		if not hum or hum.MoveDirection.Magnitude > 0 or hum.Jump then stopEmote() end
+	end)
+
+	local win = make("Frame", gui, {
+		Position = UDim2.new(0.5, -90, 0.5, -115), Size = UDim2.fromOffset(180, 230),
+		BackgroundColor3 = dark, Visible = false,
+	})
+	outline(win)
+	local head = make("TextButton", win, {
+		Size = UDim2.new(1, -34, 0, 30), Text = "Emote", TextColor3 = white, TextSize = 13,
+		Font = Enum.Font.GothamBold, AutoButtonColor = false, BackgroundColor3 = accent,
+	})
+	local shut = make("TextButton", win, {
+		Position = UDim2.new(1, -30, 0, 0), Size = UDim2.fromOffset(30, 30), Text = "X",
+		TextColor3 = white, TextSize = 13, Font = Enum.Font.GothamBold, BackgroundColor3 = red,
+	})
+	local list = make("ScrollingFrame", win, {
+		Position = UDim2.fromOffset(0, 34), Size = UDim2.new(1, 0, 1, -34),
+		BackgroundTransparency = 1, CanvasSize = UDim2.new(),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollBarThickness = 5,
+	})
+	make("UIListLayout", list, {Padding = UDim.new(0, 4),
+		HorizontalAlignment = Enum.HorizontalAlignment.Center,
+		SortOrder = Enum.SortOrder.LayoutOrder})
+	draggable(head, win)
+	press(shut, function() win.Visible = false end)
+
+	local function row(text, position, color, fn)
+		local b = make("TextButton", list, {
+			Size = UDim2.new(1, -16, 0, 30), LayoutOrder = position, Text = text,
+			TextColor3 = white, TextSize = 12, Font = Enum.Font.GothamMedium,
+			BackgroundColor3 = color,
+		})
+		b.Activated:Connect(function() beep() fn() end)
+	end
+	local function fill()
+		for _, c in ipairs(list:GetChildren()) do
+			if c:IsA("TextButton") then c:Destroy() end
+		end
+		row("Stop", 1, red, stopEmote)
+		for i, e in ipairs(DEFAULTS) do
+			row(e[1], i + 1, blue, function() playDefault(e) end)
+		end
+		for i, name in ipairs(equipped()) do
+			row("★ " .. name, 20 + i, blue, function() playEquipped(name) end)
+		end
+	end
+
+	ui.emote = item("TextButton", 32, "Emote", blue)
+	press(ui.emote, function()
+		win.Visible = not win.Visible
+		if win.Visible then fill() end
+	end)
+
+	local previous = env.AntiLagHub
+	env.AntiLagHub = function()
+		stopEmote()
+		previous()
+	end
+end)
+
+-- Fake Lag: karakter tersekat sekejap lalu "lompat" ke depan (ping tak disentuh)
+feature("FakeLag", function()
+	-- {nama, tahan min, tahan max, jeda min, jeda max} dalam saat
+	local LEVELS = {
+		{"Ringan", 0.15, 0.3, 0.8, 1.6},
+		{"Sederhana", 0.3, 0.6, 0.6, 1.2},
+		{"Teruk", 0.6, 1.1, 0.4, 0.9},
+	}
+	local on, level, timer = false, 2, 0
+	local frozen, offset = nil, Vector3.zero
+
+	local function between(a, b) return a + math.random() * (b - a) end
+
+	local function thaw(catchUp)
+		local root, move = frozen, offset
+		frozen, offset = nil, Vector3.zero
+		if not (root and root.Parent) then return end
+		root.Anchored = false
+		if catchUp and move.Magnitude > 0.5 then
+			local params = RaycastParams.new()
+			params.FilterType = Enum.RaycastFilterType.Exclude
+			params.FilterDescendantsInstances = {root.Parent}
+			params.RespectCanCollide = true
+			local hit = workspace:Raycast(root.Position, move, params)
+			if hit then move = move.Unit * math.max(0, hit.Distance - 2) end -- jangan tembus dinding
+			root.CFrame += move
+		end
+	end
+
+	connect(RunService.Heartbeat, function(dt)
+		if not on then return end
+		local char = me.Character
+		local root = char and char:FindFirstChild("HumanoidRootPart")
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		if not (root and hum and hum.Health > 0) then thaw(false) return end
+		if frozen and frozen ~= root then thaw(false) end
+		local L = LEVELS[level]
+		timer -= dt
+		if frozen then
+			offset += hum.MoveDirection * hum.WalkSpeed * dt
+			if timer <= 0 then
+				thaw(true)
+				timer = between(L[4], L[5])
+			end
+		elseif timer <= 0 and not root.Anchored and not hum.SeatPart
+			and hum.FloorMaterial ~= Enum.Material.Air then
+			root.Anchored = true
+			frozen = root
+			timer = between(L[2], L[3])
+		end
+	end)
+
+	ui.fakeLag = item("TextButton", 32, "", red)
+	setToggle(ui.fakeLag, "Fake Lag", false)
+	ui.lagLevel = item("TextButton", 32, "Tahap Lag: " .. LEVELS[level][1], blue)
+
+	press(ui.fakeLag, function()
+		on = not on
+		if on then timer = 0 else thaw(false) end
+		setToggle(ui.fakeLag, "Fake Lag", on)
+	end)
+	press(ui.lagLevel, function()
+		level = level % #LEVELS + 1
+		ui.lagLevel.Text = "Tahap Lag: " .. LEVELS[level][1]
+	end)
+
+	local previous = env.AntiLagHub
+	env.AntiLagHub = function()
+		on = false
+		thaw(false)
+		previous()
+	end
+end)
+
+-- Anti Fling: halang player lain campak character awak
+feature("AntiFling", function()
+	local on = false
+	local MAX_SPIN, MAX_SPEED = 50, 250
+	local changed = {}
+	local safe, lastChar
+
+	local function restoreParts()
+		for part in pairs(changed) do
+			if part.Parent then part.CanCollide = true end
+		end
+		table.clear(changed)
+		safe = nil
+	end
+
+	-- matikan collision player lain (di skrin awak sahaja)
+	connect(RunService.Stepped, function()
+		if not on then return end
+		for _, p in ipairs(Players:GetPlayers()) do
+			local char = p ~= me and p.Character
+			if char then
+				for _, v in ipairs(char:GetDescendants()) do
+					if v:IsA("BasePart") and v.CanCollide then
+						changed[v] = true
+						v.CanCollide = false
+					end
+				end
+			end
+		end
+	end)
+
+	-- backup: kalau character tetap kena lontar, hentikan
+	connect(RunService.Heartbeat, function()
+		if not on then return end
+		local char = me.Character
+		local root = char and char:FindFirstChild("HumanoidRootPart")
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		if not (root and hum) or hum.SeatPart then return end
+		if char ~= lastChar then safe, lastChar = nil, char end
+		local v = root.AssemblyLinearVelocity
+		-- jatuh ke bawah tak dikira
+		local speed = Vector3.new(v.X, math.max(v.Y, 0), v.Z).Magnitude
+		if speed > MAX_SPEED or root.AssemblyAngularVelocity.Magnitude > MAX_SPIN then
+			root.AssemblyLinearVelocity = Vector3.zero
+			root.AssemblyAngularVelocity = Vector3.zero
+			if safe then root.CFrame = safe end
+		elseif hum.FloorMaterial ~= Enum.Material.Air and speed < 80 then
+			safe = root.CFrame
+		end
+	end)
+
+	-- buang rekod character lama supaya memory tak bertimbun
+	task.spawn(function()
+		while alive do
+			task.wait(10)
+			for part in pairs(changed) do
+				if not part:IsDescendantOf(game) then changed[part] = nil end
+			end
+		end
+	end)
+
+	ui.antiFling = item("TextButton", 32, "", red)
+	setToggle(ui.antiFling, "Anti Fling", false)
+	press(ui.antiFling, function()
+		on = not on
+		if not on then restoreParts() end
+		setToggle(ui.antiFling, "Anti Fling", on)
+	end)
+
+	local previous = env.AntiLagHub
+	env.AntiLagHub = function()
+		on = false
+		restoreParts()
+		previous()
+	end
+end)
 
 -- Search and categories (every feature is still here, just easier to find)
-local function organize()
+feature("Menu", function()
 	local groups = {
 		{name = "FPS", items = {
 			{ui.preset, "preset low medium high boost lag fps grafik graphics laju"},
 			{ui.autoPreset, "auto fps preset lag rendah"},
 			{autoBtn, "auto clear timer fps lag"},
-			{timeRow, "auto clear masa minit time"},
 			{overBtn, "memory limit clear ram fps lag"},
-			{limitRow, "memory limit mb ram"},
+			{ui.guard, "memory guard cache ram jaga lag"},
 			{scanBtn, "scan map kira effect texture parts"},
 			{clearBtn, "clear effects buang padam memory lag"},
 			{ui.bench, "benchmark test uji fps"},
@@ -1932,15 +2827,19 @@ local function organize()
 		{name = "Auto", items = {
 			{afkBtn, "afk mode skrin hitam jimat"},
 			{ui.antiAfk, "anti afk idle kick"},
-			{ui.clicker, "autoclick auto click tap klik"},
+			{ui.clicker, "autoclick auto click tap klik cps target turbo bypass laju"},
 		}},
 		{name = "Visual", items = {
-			{ui.esp, "esp kawan friend highlight nampak cari nama jarak hp"},
 			{brightBtn, "anti dark bright terang gelap fog kabus"},
-			{ui.stream, "streaming mode nama name hide sorok"},
-			{ui.outfit, "new outfit baju streaming"},
+			{ui.stream, "streaming mode nama name hide sorok outfit baju"},
+			{ui.xray, "xray x-ray tembus dinding nampak"},
+			{ui.minimap, "minimap map radar dot player peta jarak filter lawan team musuh kawan"},
+			{ui.monster, "monster detector hantu horror killer entity npc kesan"},
+			{ui.emote, "emote dance tari wave gaya animasi fe"},
+			{ui.fakeLag, "fake lag pura freeze tersekat troll"},
 		}},
 		{name = "Players", items = {
+			{ui.antiFling, "anti fling tolak campak lontar lindung"},
 			{ui.friend, "friend alert kawan notification"},
 			{stopBtn, "back to my view players camera kamera"},
 			{countLabel, "players player pemain online view tengok spectate"},
@@ -1953,6 +2852,13 @@ local function organize()
 			{ui.status, "server status"},
 		}},
 	}
+
+	-- buang butang yang tak wujud (kalau modulnya gagal)
+	for _, group in ipairs(groups) do
+		for i = #group.items, 1, -1 do
+			if not group.items[i][1] then table.remove(group.items, i) end
+		end
+	end
 
 	-- remove the old section titles only
 	for _, page in ipairs({panel, cheat}) do
@@ -1981,7 +2887,9 @@ local function organize()
 	end
 
 	-- items that take a whole line
-	local wide = {[ui.preset] = true, [countLabel] = true, [ui.status] = true}
+	local wide = {[countLabel] = true}
+	if ui.preset then wide[ui.preset] = true end
+	if ui.status then wide[ui.status] = true end
 
 	local TOP, TILE, GAP, EDGE = 50, 44, 6, 2
 
@@ -1995,8 +2903,10 @@ local function organize()
 	header.Position = UDim2.fromOffset(8, 8)
 	header.BackgroundTransparency, header.TextSize = 1, 15
 	header.TextXAlignment = Enum.TextXAlignment.Left
-	ui.exit.Position, ui.exit.Size = UDim2.new(1, -42, 0, 8), UDim2.fromOffset(34, 34)
-	ui.exit.BackgroundColor3 = blue
+	if ui.exit then
+		ui.exit.Position, ui.exit.Size = UDim2.new(1, -42, 0, 8), UDim2.fromOffset(34, 34)
+		ui.exit.BackgroundColor3 = blue
+	end
 
 	local box = make("TextBox", window, {
 		PlaceholderText = "🔍 Cari feature...", Text = "", ClearTextOnFocus = false,
@@ -2027,13 +2937,15 @@ local function organize()
 	stopBtn.BackgroundColor3 = blue
 	setToggle(afkBtn, "AFK Mode", afk)
 	setToggle(brightBtn, "Anti Dark", brightOn)
-	setToggle(ui.stream, "Streaming Mode", streaming)
+	if ui.stream then setToggle(ui.stream, "Streaming Mode", streaming) end
 	setToggle(infoBtn, "FPS Bar", bar.Visible)
 	-- Low / Medium / High sit inside the card like a segmented control
-	for _, b in ipairs(ui.preset:GetChildren()) do
-		if b:IsA("TextButton") then
-			b.Size = UDim2.new(1/3, -4, 1, -6)
-			b.Position = UDim2.new(b.Position.X.Scale, 2, 0, 3)
+	if ui.preset then
+		for _, b in ipairs(ui.preset:GetChildren()) do
+			if b:IsA("TextButton") then
+				b.Size = UDim2.new(1/3, -4, 1, -6)
+				b.Position = UDim2.new(b.Position.X.Scale, 2, 0, 3)
+			end
 		end
 	end
 
@@ -2043,6 +2955,9 @@ local function organize()
 		table.sort(list, function(a, b) return a[1] < b[1] end)
 		return list
 	end
+
+	-- feature yang ada setting sendiri
+	local drops, isKid = {}, {}
 
 	local function layout()
 		-- smaller title and menu on narrow (portrait) screens
@@ -2089,9 +3004,35 @@ local function organize()
 		put(empty, 30, true, true)
 		for _, group in ipairs(groups) do
 			put(group.header, 16, true, true)
+			local parents = {}
 			for _, entry in ipairs(group.items) do
-				local full = wide[entry[1]]
-				put(entry[1], full and 36 or TILE, full)
+				local obj = entry[1]
+				if drops[obj] then
+					table.insert(parents, obj)
+				elseif not isKid[obj] then
+					put(obj, wide[obj] and 36 or TILE, wide[obj])
+				end
+			end
+			-- feature yang ada setting: satu baris penuh + butang anak panah
+			for _, obj in ipairs(parents) do
+				local drop = drops[obj]
+				local show = obj.Visible
+				drop.arrow.Visible = show
+				if show then
+					put(obj, TILE, true)
+					obj.Size = UDim2.fromOffset(inner - 40, TILE)
+					drop.arrow.Position = UDim2.fromOffset(EDGE + inner - 36, obj.Position.Y.Offset)
+					drop.arrow.Text = drop.open and "⌃" or "⌄"
+				end
+				for _, kid in ipairs(drop.kids) do
+					kid.Visible = show and drop.open
+					if kid.Visible then
+						put(kid, 34, true)
+						kid.Position += UDim2.fromOffset(14, 0)
+						kid.Size -= UDim2.fromOffset(14, 0)
+					end
+				end
+				if drop.onShow then drop.onShow(show and drop.open) end
 			end
 			if group.name == "Players" then
 				newLine()
@@ -2101,6 +3042,33 @@ local function organize()
 		newLine()
 		panel.CanvasSize = UDim2.fromOffset(0, y)
 	end
+
+	local function dropdown(parent, kids, onShow)
+		if not (parent and kids) then return nil end
+		local drop = {kids = kids, onShow = onShow, open = false}
+		drop.arrow = make("TextButton", panel, {
+			Size = UDim2.fromOffset(36, TILE), Text = "⌄", TextSize = 18,
+			TextColor3 = white, Font = Enum.Font.GothamBold, BackgroundColor3 = blue,
+		})
+		outline(drop.arrow)
+		drops[parent] = drop
+		for _, kid in ipairs(kids) do
+			isKid[kid] = true
+			kid.Parent = panel
+		end
+		local function toggle()
+			drop.open = not drop.open
+			layout()
+		end
+		press(drop.arrow, toggle)
+		return toggle
+	end
+
+	dropdown(autoBtn, {timeRow})
+	dropdown(overBtn, {limitRow})
+	dropdown(ui.stream, {ui.outfit})
+	dropdown(ui.minimap, {ui.mapRange, ui.mapFilter})
+	dropdown(ui.fakeLag, {ui.lagLevel})
 
 	local queued = false
 	local function queueLayout()
@@ -2196,5 +3164,8 @@ local function organize()
 		end
 	end
 	filter()
+end)
+
+if #failed > 0 then
+	result.Text = "Gagal: " .. table.concat(failed, ", ")
 end
-organize()
