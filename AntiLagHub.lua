@@ -18,7 +18,7 @@ do
 	end
 end
 
--- AntiLag Hub v3.7 (local effects only)
+-- AntiLag Hub v3.8 (local effects only)
 local ICON_ID = "" -- optional: "rbxassetid://YOUR_IMAGE_ID"
 local HUB_W, HUB_H = 520, 480 -- saiz maksimum kotak hub (auto kecil ikut skrin)
 
@@ -656,98 +656,9 @@ local function rootOf(p)
 		or char:FindFirstChildWhichIsA("BasePart")
 end
 
--- Orbit camera: drag to rotate, pinch to zoom
-local savedType
-local yaw, pitch, dist, pinchFrom = 0, -0.3, 15, 15
-local touches, rightDown = {}, false
-
-local smooth
-local function follow(dt)
-	local cam = workspace.CurrentCamera
-	local root = viewing and rootOf(viewing)
-	if not (cam and root) then return end
-	cam.CameraType = Enum.CameraType.Scriptable
-	local target = root.Position + Vector3.new(0, 2, 0)
-	if not smooth or (smooth - target).Magnitude > 30 then smooth = target end
-	smooth = smooth:Lerp(target, math.min(1, dt * 20))
-	cam.CFrame = CFrame.new(smooth) * CFrame.fromOrientation(pitch, yaw, 0)
-		* CFrame.new(0, 0, dist)
-	cam.Focus = CFrame.new(smooth)
-end
-
-local function zoom(value) dist = math.clamp(value, 4, 2000) end
-local function rotate(delta)
-	yaw -= delta.X * 0.008
-	pitch = math.clamp(pitch - delta.Y * 0.008, -1.4, 1.4)
-end
-
-connect(UIS.InputBegan, function(i, used)
-	if used or not viewing then return end
-	if i.UserInputType == Enum.UserInputType.Touch then touches[i] = true end
-	if i.UserInputType == Enum.UserInputType.MouseButton2 then rightDown = true end
-end)
-connect(UIS.InputChanged, function(i, used)
-	if not viewing then return end
-	if touches[i] then
-		local count = 0
-		for _ in pairs(touches) do count += 1 end
-		if count == 1 then rotate(i.Delta) end
-	elseif rightDown and i.UserInputType == Enum.UserInputType.MouseMovement then
-		rotate(i.Delta)
-	elseif not used and i.UserInputType == Enum.UserInputType.MouseWheel then
-		zoom(dist * (1 - i.Position.Z * 0.15))
-	end
-end)
-connect(UIS.InputEnded, function(i)
-	touches[i] = nil
-	if i.UserInputType == Enum.UserInputType.MouseButton2 then rightDown = false end
-end)
-connect(UIS.TouchPinch, function(_, scale, _, state, used)
-	if used or not viewing then return end
-	if state == Enum.UserInputState.Begin then pinchFrom = dist end
-	zoom(pinchFrom / math.max(scale, 0.05))
-end)
-
-local function look(p)
-	if not (workspace.CurrentCamera and rootOf(p)) then return false end
-	viewing = p
-	if not savedType then
-		savedType = workspace.CurrentCamera.CameraType
-		RunService:BindToRenderStep("AdminView", Enum.RenderPriority.Camera.Value + 1, follow)
-	end
-	return true
-end
-
-local function stopView()
-	viewing = nil
-	if not savedType then return end
-	RunService:UnbindFromRenderStep("AdminView")
-	touches, rightDown = {}, false
-	local cam = workspace.CurrentCamera
-	local hum = me.Character and me.Character:FindFirstChildOfClass("Humanoid")
-	cam.CameraType = savedType
-	if hum then cam.CameraSubject = hum end
-	savedType = nil
-end
-
-press(stopBtn, stopView)
-
-task.spawn(function()
-	while alive do
-		task.wait(0.5)
-		if viewing and (afk or not viewing.Parent) then
-			stopView()
-		elseif viewing then
-			look(viewing) -- follow after respawn
-		end
-	end
-end)
-
-local closeView = env.AntiLagHub
-env.AntiLagHub = function()
-	stopView()
-	closeView()
-end
+-- diisi oleh modul Spectate di bawah
+local look = function() return false end
+local stopView = function() end
 
 -- Player Watcher (current server)
 make("UIListLayout", cheat, {Padding = UDim.new(0, 6),
@@ -2048,7 +1959,7 @@ feature("Extras", function()
 		shutdown()
 	end)
 
-	notify("AntiLag Hub v3.7 sedia")
+	notify("AntiLag Hub v3.8 sedia")
 end)
 
 -- Memory Guard: buang effect/texture baru sebelum bertimbun, dan fix memory leak
@@ -2731,58 +2642,157 @@ feature("FakeLag", function()
 	end
 end)
 
--- Anti Fling: halang player lain campak character awak
+-- Anti Fling Pro: batalkan lontaran hacker tanpa buat awak stuck
 feature("AntiFling", function()
-	local on = false
-	local MAX_SPIN, MAX_SPEED = 50, 250
-	local changed = {}
-	local safe, lastChar
+	if env.AntiFlingPro then pcall(env.AntiFlingPro) env.AntiFlingPro = nil end -- tutup versi berasingan
+
+	local on, blocked, attackUntil = false, 0, 0
+	local changed = {} -- part yang collision dimatikan
+	local safe, last
+	local stateHum, wasFall, wasRagdoll
+	local FALL, RAGDOLL = Enum.HumanoidStateType.FallingDown, Enum.HumanoidStateType.Ragdoll
+
+	-- pulangkan state humanoid macam asal
+	local function unguard()
+		if stateHum and stateHum.Parent then
+			stateHum:SetStateEnabled(FALL, wasFall)
+			stateHum:SetStateEnabled(RAGDOLL, wasRagdoll)
+		end
+		stateHum = nil
+	end
+
+	-- character tak boleh tumbang / ragdoll
+	local function guard(hum)
+		unguard()
+		stateHum = hum
+		wasFall, wasRagdoll = hum:GetStateEnabled(FALL), hum:GetStateEnabled(RAGDOLL)
+		hum:SetStateEnabled(FALL, false)
+		hum:SetStateEnabled(RAGDOLL, false)
+	end
 
 	local function restoreParts()
 		for part in pairs(changed) do
 			if part.Parent then part.CanCollide = true end
 		end
 		table.clear(changed)
-		safe = nil
+		safe, last = nil, nil
+		unguard()
 	end
 
-	-- matikan collision player lain (di skrin awak sahaja)
+	local function ghost(part)
+		if part.CanCollide then
+			changed[part] = true
+			part.CanCollide = false
+		end
+	end
+
+	local function paint()
+		local label = blocked > 0 and ("Anti Fling (" .. blocked .. ")") or "Anti Fling"
+		setToggle(ui.antiFling, label, on)
+	end
+
+	-- sebelum physics: tembuskan player lain dan part liar
+	local params = OverlapParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
 	connect(RunService.Stepped, function()
 		if not on then return end
 		for _, p in ipairs(Players:GetPlayers()) do
 			local char = p ~= me and p.Character
 			if char then
 				for _, v in ipairs(char:GetDescendants()) do
-					if v:IsA("BasePart") and v.CanCollide then
-						changed[v] = true
-						v.CanCollide = false
-					end
+					if v:IsA("BasePart") then ghost(v) end
 				end
+			end
+		end
+
+		-- part liar yang laju / berpusing dekat awak (part fling)
+		local char = me.Character
+		local root = char and char:FindFirstChild("HumanoidRootPart")
+		if not root then return end
+		params.FilterDescendantsInstances = {char}
+		for _, part in ipairs(workspace:GetPartBoundsInRadius(root.Position, 30, params)) do
+			if not part.Anchored and part.AssemblyRootPart ~= root.AssemblyRootPart
+				and (part.AssemblyLinearVelocity.Magnitude > 100
+					or part.AssemblyAngularVelocity.Magnitude > 30) then
+				ghost(part)
 			end
 		end
 	end)
 
-	-- backup: kalau character tetap kena lontar, hentikan
+	-- lepas physics: batalkan lontaran, tapi awak masih boleh jalan
 	connect(RunService.Heartbeat, function()
 		if not on then return end
 		local char = me.Character
 		local root = char and char:FindFirstChild("HumanoidRootPart")
 		local hum = char and char:FindFirstChildOfClass("Humanoid")
-		if not (root and hum) or hum.SeatPart then return end
-		if char ~= lastChar then safe, lastChar = nil, char end
+		if not (root and hum) or hum.Health <= 0 then return end
+		if hum ~= stateHum then
+			guard(hum)
+			safe, last = nil, nil
+		end
+		if root.Anchored then -- contoh: Fake Lag
+			last = nil
+			return
+		end
+
+		local now = os.clock()
 		local v = root.AssemblyLinearVelocity
-		-- jatuh ke bawah tak dikira
-		local speed = Vector3.new(v.X, math.max(v.Y, 0), v.Z).Magnitude
-		if speed > MAX_SPEED or root.AssemblyAngularVelocity.Magnitude > MAX_SPIN then
-			root.AssemblyLinearVelocity = Vector3.zero
+		local spin = root.AssemblyAngularVelocity.Magnitude
+
+		if hum.SeatPart then
+			last = nil
+			if spin > 50 or v.Magnitude > 600 then -- dipaksa duduk lalu dilontar
+				hum.Sit = false
+				hum:ChangeState(Enum.HumanoidStateType.Jumping)
+			end
+			return
+		end
+
+		local flat = Vector3.new(v.X, 0, v.Z).Magnitude
+		local attacked = flat > math.max(150, hum.WalkSpeed * 3)
+			or v.Y > math.max(150, hum.JumpPower * 2.5)
+			or v.Y < -500
+			or spin > 50
+
+		if attacked then
+			if now > attackUntil then
+				blocked += 1
+				paint()
+				result.Text = "Anti Fling: serangan dihalang"
+			end
+			attackUntil = now + 1.5
+			local move = hum.MoveDirection * hum.WalkSpeed
 			root.AssemblyAngularVelocity = Vector3.zero
-			if safe then root.CFrame = safe end
-		elseif hum.FloorMaterial ~= Enum.Material.Air and speed < 80 then
-			safe = root.CFrame
+			root.AssemblyLinearVelocity = Vector3.new(move.X, math.clamp(v.Y, -50, 50), move.Z)
+			local state = hum:GetState()
+			if state == FALL or state == RAGDOLL or state == Enum.HumanoidStateType.PlatformStanding then
+				hum.PlatformStand = false
+				hum:ChangeState(Enum.HumanoidStateType.GettingUp)
+			end
+		end
+
+		if safe and root.Position.Y < workspace.FallenPartsDestroyHeight + 50 then
+			root.CFrame = safe -- selamatkan daripada jatuh ke void
+			root.AssemblyLinearVelocity = Vector3.zero
+		elseif now < attackUntil and last and (root.Position - last.Position).Magnitude > 15 then
+			root.CFrame = last -- tercampak: balik ke posisi frame sebelum
+		else
+			last = root.CFrame
+			if hum.FloorMaterial ~= Enum.Material.Air and not attacked then
+				safe = root.CFrame
+			end
 		end
 	end)
 
-	-- buang rekod character lama supaya memory tak bertimbun
+	ui.antiFling = item("TextButton", 32, "", red)
+	paint()
+	press(ui.antiFling, function()
+		on = not on
+		if not on then restoreParts() end
+		paint()
+	end)
+
+	-- buang rekod part yang dah hilang supaya memory tak bertimbun
 	task.spawn(function()
 		while alive do
 			task.wait(10)
@@ -2792,18 +2802,636 @@ feature("AntiFling", function()
 		end
 	end)
 
-	ui.antiFling = item("TextButton", 32, "", red)
-	setToggle(ui.antiFling, "Anti Fling", false)
-	press(ui.antiFling, function()
-		on = not on
-		if not on then restoreParts() end
-		setToggle(ui.antiFling, "Anti Fling", on)
-	end)
-
 	local previous = env.AntiLagHub
 	env.AntiLagHub = function()
 		on = false
 		restoreParts()
+		previous()
+	end
+end)
+
+-- WASD Mode: joystick & jump macam biasa, sistemnya keyboard (W A S D + Space)
+feature("WASD", function()
+	local HttpService = game:GetService("HttpService")
+	local VIM
+	pcall(function() VIM = game:GetService("VirtualInputManager") end)
+	local FILE = "AntiLagHub_wasd.json"
+	local on = false
+	pcall(function()
+		if isfile(FILE) then on = HttpService:JSONDecode(readfile(FILE)).on == true end
+	end)
+
+	local active, walking, bound, pushing, jumping = false, false, false, false, false
+	local moveDir, knobOffset = Vector3.zero, Vector2.zero
+	local stickTouch, jumps, sent = nil, {}, {}
+	local base, knob, knobHome, jumpArt, jumpScale, nativeFrame
+
+	local padGui = Instance.new("ScreenGui")
+	padGui.Name, padGui.ResetOnSpawn, padGui.Enabled = "AntiLagWASD", false, false
+	padGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	padGui.DisplayOrder = 998 -- bawah hub, supaya tak tutup menu
+	padGui.Parent = gui.Parent
+
+	local function circle(parent, size, position, alpha)
+		local f = make("Frame", parent, {Size = size, Position = position,
+			BackgroundColor3 = white, BackgroundTransparency = alpha})
+		f:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(1, 0)
+		return f
+	end
+
+	local function isPointer(i)
+		return i.UserInputType == Enum.UserInputType.Touch
+			or i.UserInputType == Enum.UserInputType.MouseButton1
+	end
+
+	-- Roblox sorok joystick asal bila keyboard dikesan, jadi kita salin rupanya
+	local function build()
+		padGui:ClearAllChildren()
+		stickTouch = nil
+		table.clear(jumps)
+
+		local pg = me:FindFirstChildOfClass("PlayerGui")
+		local touch = pg and pg:FindFirstChild("TouchGui")
+		nativeFrame = touch and touch:FindFirstChild("TouchControlFrame")
+		if touch then
+			padGui.IgnoreGuiInset = touch.IgnoreGuiInset
+			pcall(function() padGui.ScreenInsets = touch.ScreenInsets end)
+		end
+
+		local screen = workspace.CurrentCamera.ViewportSize
+		local small = math.min(screen.X, screen.Y) <= 500
+		local s = small and 70 or 120
+
+		-- joystick classic
+		local native = nativeFrame and nativeFrame:FindFirstChild("ThumbstickFrame")
+		if native and native:FindFirstChild("StickImage") then
+			base = native:Clone()
+		else
+			base = Instance.new("Frame")
+			base.BackgroundTransparency = 1
+			base.Size = UDim2.fromOffset(s, s)
+			base.Position = small and UDim2.new(0, s / 2 - 10, 1, -s - 20)
+				or UDim2.new(0, s / 2, 1, -s * 1.75)
+			outline(circle(base, UDim2.fromScale(1, 1), UDim2.new(), 0.85), white)
+			local stick = circle(base, UDim2.fromScale(0.5, 0.5), UDim2.fromScale(0.25, 0.25), 0.35)
+			stick.Name = "StickImage"
+		end
+		base.Visible = true
+		base.Parent = padGui
+		knob = base:FindFirstChild("StickImage")
+		knobHome = knob.Position
+
+		local w, h = base.Size.X.Offset, base.Size.Y.Offset
+		local area = make("TextButton", padGui, {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = base.Position + UDim2.fromOffset(w / 2, h / 2),
+			Size = UDim2.fromOffset(w * 2.2, h * 2.2), -- senang capai ibu jari
+			BackgroundTransparency = 1, Text = "", ZIndex = 5,
+		})
+		connect(area.InputBegan, function(i)
+			if isPointer(i) and not stickTouch then stickTouch = i end
+		end)
+
+		-- butang jump
+		local nativeJump = nativeFrame and nativeFrame:FindFirstChild("JumpButton")
+		if nativeJump then
+			jumpArt = nativeJump:Clone()
+			jumpArt.Visible = true
+			jumpArt.Parent = padGui
+		else
+			jumpArt = make("TextButton", padGui, {
+				Size = UDim2.fromOffset(s, s), Text = "▲", TextColor3 = white, TextSize = s * 0.4,
+				Position = small and UDim2.new(1, -(s * 1.5 - 10), 1, -s - 20)
+					or UDim2.new(1, -(s * 1.5 - 10), 1, -s * 1.75),
+				BackgroundColor3 = dark, BackgroundTransparency = 0.5,
+			})
+			jumpArt:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(1, 0)
+			outline(jumpArt, white)
+		end
+		connect(jumpArt.InputBegan, function(i)
+			if isPointer(i) then jumps[i] = true end
+		end)
+		jumpScale = Instance.new("UIScale", jumpArt)
+	end
+
+	local function ended(i)
+		return i.UserInputState == Enum.UserInputState.End
+			or i.UserInputState == Enum.UserInputState.Cancel
+	end
+
+	-- key keyboard sebenar
+	local function sendKeys(held)
+		for _, name in ipairs({"W", "A", "S", "D", "Space"}) do
+			local down = held[name] == true
+			if down ~= (sent[name] == true) then
+				sent[name] = down or nil
+				local ok = VIM and pcall(function()
+					VIM:SendKeyEvent(down, Enum.KeyCode[name], false, game)
+				end)
+				if not ok then result.Text = "Delta tak sokong key sebenar" end
+			end
+		end
+	end
+
+	-- arah jalan dipasang dua kali setiap frame supaya tak tersentak
+	local function apply()
+		if not active then return end
+		local hum = me.Character and me.Character:FindFirstChildOfClass("Humanoid")
+		if not hum then return end
+		if jumping then hum.Jump = true end
+		if moveDir.Magnitude > 0 then
+			walking = true
+			hum:Move(moveDir, true)
+		elseif walking then
+			walking = false
+			hum:Move(Vector3.zero, false)
+		end
+	end
+
+	local function update(dt)
+		if nativeFrame then nativeFrame.Visible = false end
+
+		local radius = math.max(1, base.AbsoluteSize.X / 2)
+		local d = Vector2.zero
+		if stickTouch and ended(stickTouch) then stickTouch = nil end
+		if stickTouch then
+			d = Vector2.new(stickTouch.Position.X, stickTouch.Position.Y)
+				- (base.AbsolutePosition + base.AbsoluteSize / 2)
+			if d.Magnitude > radius then d = d.Unit * radius end
+		end
+		-- knob ikut jari terus, dan balik ke tengah dengan lembut
+		knobOffset = stickTouch and d or knobOffset:Lerp(Vector2.zero, math.min(1, dt * 18))
+		knob.Position = knobHome + UDim2.fromOffset(knobOffset.X, knobOffset.Y)
+
+		local held = {}
+		for i in pairs(jumps) do
+			if ended(i) then jumps[i] = nil else held.Space = true end
+		end
+		jumpScale.Scale = held.Space and 0.92 or 1
+		if afk or UIS:GetFocusedTextBox() then
+			held, d = {}, Vector2.zero
+		end
+
+		-- had masuk dan keluar berbeza, supaya key tak hidup-mati di sempadan
+		pushing = d.Magnitude / radius > (pushing and 0.12 or 0.18)
+		local u = pushing and d.Unit or Vector2.zero
+		held.W = u.Y < -(sent.W and 0.3 or 0.42)
+		held.S = u.Y > (sent.S and 0.3 or 0.42)
+		held.A = u.X < -(sent.A and 0.3 or 0.42)
+		held.D = u.X > (sent.D and 0.3 or 0.42)
+		sendKeys(held)
+		jumping = held.Space == true
+
+		-- character ikut arah jari 360 darjah, belok dengan licin
+		local want = Vector3.new(u.X, 0, u.Y)
+		if not pushing then
+			moveDir = Vector3.zero
+		elseif moveDir.Magnitude == 0 then
+			moveDir = want
+		else
+			local blend = moveDir:Lerp(want, math.min(1, dt * 22))
+			moveDir = blend.Magnitude > 0.1 and blend.Unit or want
+		end
+
+		local hum = me.Character and me.Character:FindFirstChildOfClass("Humanoid")
+		local seat = hum and hum.SeatPart
+		if seat and seat:IsA("VehicleSeat") then -- boleh bawa kereta juga
+			local forward = (held.W and 1 or 0) - (held.S and 1 or 0)
+			local side = (held.D and 1 or 0) - (held.A and 1 or 0)
+			seat.ThrottleFloat, seat.SteerFloat = forward, side
+			seat.Throttle, seat.Steer = forward, side
+		end
+		apply()
+	end
+	connect(RunService.Stepped, apply)
+
+	local function start()
+		active = true
+		build()
+		padGui.Enabled = true
+		if not bound then
+			RunService:BindToRenderStep("AntiLagWASD", Enum.RenderPriority.Input.Value + 1, update)
+			bound = true
+		end
+	end
+	local function stop()
+		active = false
+		if bound then
+			RunService:UnbindFromRenderStep("AntiLagWASD")
+			bound = false
+		end
+		stickTouch = nil
+		table.clear(jumps)
+		sendKeys({})
+		moveDir, knobOffset, pushing, jumping = Vector3.zero, Vector2.zero, false, false
+		if walking then
+			walking = false
+			local hum = me.Character and me.Character:FindFirstChildOfClass("Humanoid")
+			if hum then hum:Move(Vector3.zero, false) end
+		end
+		padGui.Enabled = false
+		if nativeFrame then nativeFrame.Visible = true end
+	end
+
+	-- susun semula bila skrin dipusing
+	connect(gui:GetPropertyChangedSignal("AbsoluteSize"), function()
+		task.delay(0.3, function()
+			if active and alive and not stickTouch and not next(jumps) then build() end
+		end)
+	end)
+
+	ui.wasd = item("TextButton", 32, "", red)
+	setToggle(ui.wasd, "WASD Mode", on)
+	press(ui.wasd, function()
+		on = not on
+		if on then start() else stop() end
+		setToggle(ui.wasd, "WASD Mode", on)
+		if writefile then
+			pcall(function() writefile(FILE, HttpService:JSONEncode({on = on})) end)
+		end
+	end)
+	if on then start() end
+
+	local previous = env.AntiLagHub
+	env.AntiLagHub = function()
+		stop()
+		padGui:Destroy()
+		previous()
+	end
+end)
+
+-- Spectate Pro: mini window + fullscreen
+feature("Spectate", function()
+	local full, savedType, smooth = false, nil, nil
+	local yaw, pitch, dist, pinchFrom = 0, -0.3, 15, 15
+	local drag, lastPos
+	local scene, center
+	local actors, npcs, token, builtAt, npcAt = {}, {}, 0, 0, 0
+	local Touch, Mouse = Enum.UserInputType.Touch, Enum.UserInputType.MouseButton1
+
+	local function btn(parent, text, x, y, w, color, fn)
+		local b = make("TextButton", parent, {Position = UDim2.fromOffset(x, y),
+			Size = UDim2.fromOffset(w, 30), Text = text, TextColor3 = white, TextSize = 13,
+			Font = Enum.Font.GothamBold, BackgroundColor3 = color})
+		press(b, fn)
+		return b
+	end
+	local function label(parent, props)
+		local o = make("TextLabel", parent, {Text = "", TextColor3 = white, TextSize = 11,
+			Font = Enum.Font.GothamBold, BackgroundTransparency = 1})
+		for k, v in pairs(props) do o[k] = v end
+		return o
+	end
+
+	-- Mini window
+	local mini = make("Frame", gui, {Position = UDim2.new(1, -232, 0, 40),
+		Size = UDim2.fromOffset(220, 212), BackgroundColor3 = dark, Visible = false, Active = true, ZIndex = 5})
+	outline(mini, accent)
+	local title = make("TextButton", mini, {Position = UDim2.fromOffset(4, 4),
+		Size = UDim2.fromOffset(132, 30), Text = "", TextColor3 = white, TextSize = 12,
+		Font = Enum.Font.GothamBold, BackgroundColor3 = blue, AutoButtonColor = false,
+		TextTruncate = Enum.TextTruncate.AtEnd})
+	draggable(title, mini)
+	local view = make("ViewportFrame", mini, {Position = UDim2.fromOffset(4, 38),
+		Size = UDim2.fromOffset(212, 136), BackgroundColor3 = Color3.fromRGB(95, 130, 180),
+		Ambient = Color3.fromRGB(170, 170, 170), LightColor = white,
+		LightDirection = Vector3.new(-1, -2, -1)})
+	local cam = Instance.new("Camera")
+	cam.Parent = view
+	view.CurrentCamera = cam
+	local pad = make("TextButton", mini, {Position = view.Position, Size = view.Size,
+		Text = "", BackgroundTransparency = 1, ZIndex = 2})
+	local info = label(mini, {Position = UDim2.fromOffset(8, 154), Size = UDim2.fromOffset(204, 18),
+		BackgroundColor3 = dark, BackgroundTransparency = 0.3, ZIndex = 3})
+
+	-- Bar kawalan fullscreen
+	local fsBar = make("Frame", gui, {AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 30), Size = UDim2.fromOffset(340, 38),
+		BackgroundColor3 = dark, BackgroundTransparency = 0.25, Visible = false, ZIndex = 5})
+	local fsText = label(fsBar, {Position = UDim2.fromOffset(40, 3), Size = UDim2.fromOffset(178, 32),
+		TextTruncate = Enum.TextTruncate.AtEnd})
+
+	-- Salinan untuk mini window
+	local function strip(part)
+		local ok, copy = pcall(part.Clone, part)
+		if not (ok and copy) then return nil end
+		for _, c in ipairs(copy:GetChildren()) do
+			if not (c:IsA("DataModelMesh") or c:IsA("Decal") or c:IsA("SurfaceAppearance")) then
+				c:Destroy()
+			end
+		end
+		copy.Anchored = true
+		return copy
+	end
+
+	local function removeActor(char)
+		actors[char].model:Destroy()
+		actors[char] = nil
+	end
+
+	local function clearMini()
+		token += 1
+		if scene then scene:Destroy() end
+		for char in pairs(actors) do removeActor(char) end
+		scene, center, npcs, npcAt = nil, nil, {}, 0
+	end
+
+	-- model NPC (bukan sebahagian map)
+	local function isActor(m)
+		return m ~= nil and (m:FindFirstChildOfClass("Humanoid") ~= nil
+			or m:FindFirstChildOfClass("AnimationController") ~= nil)
+			and #m:GetDescendants() <= 300
+	end
+
+	-- salinan hidup untuk seorang player / NPC
+	local function buildActor(char)
+		local model, links = Instance.new("Model"), {}
+		local hum = Instance.new("Humanoid")
+		local real = char:FindFirstChildOfClass("Humanoid")
+		if real then hum.RigType = real.RigType end
+		hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+		hum.Parent = model
+		for _, c in ipairs(char:GetChildren()) do
+			if c:IsA("Clothing") or c:IsA("ShirtGraphic") or c:IsA("BodyColors")
+				or c:IsA("CharacterMesh") then
+				local ok, copy = pcall(c.Clone, c)
+				if ok and copy then copy.Parent = model end
+			end
+		end
+		for _, v in ipairs(char:GetDescendants()) do
+			if v:IsA("BasePart") and (v.Name ~= "HumanoidRootPart" or v.Transparency < 1) then
+				local copy = strip(v)
+				if copy then
+					copy.Parent = model
+					table.insert(links, {v, copy})
+				end
+			end
+		end
+		model.Parent = view
+		return {model = model, links = links, count = #char:GetChildren()}
+	end
+
+	-- player + NPC dalam 60 studs dari target (max 15 paling dekat)
+	local function updateActors(target, pos)
+		if os.clock() - npcAt > 1.5 then
+			npcAt, npcs = os.clock(), {}
+			for _, v in ipairs(workspace:GetPartBoundsInRadius(pos, 60)) do
+				local m = v:FindFirstAncestorOfClass("Model")
+				if m and not npcs[m] and not Players:GetPlayerFromCharacter(m) and isActor(m) then
+					npcs[m] = true
+				end
+			end
+		end
+		local list = {}
+		local function consider(char, part)
+			if char and char.Parent and part then
+				local d = char == target and -1 or (part.Position - pos).Magnitude
+				if d <= 60 then table.insert(list, {char, d}) end
+			end
+		end
+		for _, p in ipairs(Players:GetPlayers()) do
+			consider(p.Character or workspace:FindFirstChild(p.Name), rootOf(p))
+		end
+		for m in pairs(npcs) do
+			consider(m, m:FindFirstChild("HumanoidRootPart") or m.PrimaryPart
+				or m:FindFirstChildWhichIsA("BasePart"))
+		end
+		table.sort(list, function(x, y) return x[2] < y[2] end)
+		local keep = {}
+		for i = 1, math.min(#list, 15) do
+			local char = list[i][1]
+			keep[char] = true
+			local actor = actors[char]
+			if not actor or actor.count ~= #char:GetChildren() then
+				if actor then removeActor(char) end
+				local ok, made = pcall(buildActor, char)
+				if ok then actors[char] = made end
+			end
+		end
+		for char in pairs(actors) do
+			if not keep[char] then removeActor(char) end
+		end
+	end
+
+	-- map sekeliling (max 300 part, dibina sikit-sikit supaya tak lag)
+	local function buildScene(pos)
+		token += 1
+		local mine = token
+		center, builtAt = pos, os.clock()
+		task.spawn(function()
+			local skip = {}
+			for _, p in ipairs(Players:GetPlayers()) do
+				if p.Character then table.insert(skip, p.Character) end
+			end
+			local params = OverlapParams.new()
+			params.FilterType = Enum.RaycastFilterType.Exclude
+			params.FilterDescendantsInstances = skip
+			local found = {}
+			for _, v in ipairs(workspace:GetPartBoundsInRadius(pos, 60, params)) do
+				if not v:IsA("Terrain") and v.Transparency < 1
+					and not isActor(v:FindFirstAncestorOfClass("Model")) then
+					table.insert(found, v)
+				end
+			end
+			table.sort(found, function(a, b) return a.Size.Magnitude > b.Size.Magnitude end)
+			local model, t = Instance.new("Model"), os.clock()
+			for i = 1, math.min(#found, 300) do
+				if mine ~= token or not alive then model:Destroy() return end
+				local copy = strip(found[i])
+				if copy then copy.Parent = model end
+				if os.clock() - t > 0.003 then
+					task.wait()
+					t = os.clock()
+				end
+			end
+			if mine ~= token then model:Destroy() return end
+			if scene then scene:Destroy() end
+			scene = model
+			model.Parent = view
+		end)
+	end
+
+	-- Kamera
+	local function orbit(root, dt)
+		local target = root.Position + Vector3.new(0, 2, 0)
+		if not smooth or (smooth - target).Magnitude > 30 then smooth = target end
+		smooth = smooth:Lerp(target, math.min(1, dt * 20))
+		return CFrame.new(smooth) * CFrame.fromOrientation(pitch, yaw, 0) * CFrame.new(0, 0, dist)
+	end
+
+	local function follow(dt)
+		local main = workspace.CurrentCamera
+		local root = viewing and rootOf(viewing)
+		if not (main and root) then return end
+		main.CameraType = Enum.CameraType.Scriptable
+		main.CFrame = orbit(root, dt)
+		main.Focus = CFrame.new(smooth)
+	end
+
+	local function release()
+		full, fsBar.Visible = false, false
+		if not savedType then return end
+		RunService:UnbindFromRenderStep("SpectateFull")
+		local main = workspace.CurrentCamera
+		local hum = me.Character and me.Character:FindFirstChildOfClass("Humanoid")
+		main.CameraType = savedType
+		if hum then main.CameraSubject = hum end
+		savedType = nil
+	end
+
+	local function setFull(on)
+		if not viewing then return end
+		if on and not full then
+			savedType = workspace.CurrentCamera.CameraType
+			full, smooth = true, nil
+			mini.Visible, fsBar.Visible = false, true
+			windowOpen, window.Visible = false, false
+			clearMini()
+			RunService:BindToRenderStep("SpectateFull", Enum.RenderPriority.Camera.Value + 1, follow)
+		elseif not on then
+			release()
+			mini.Visible = true
+		end
+	end
+
+	local function describe()
+		if not viewing then return end
+		local name = streaming and "Player" or viewing.DisplayName
+		local hum = viewing.Character and viewing.Character:FindFirstChildOfClass("Humanoid")
+		local root, my = rootOf(viewing), rootOf(me)
+		local text = "Tak dimuatkan (terlalu jauh)"
+		if root then
+			text = hum and ("HP %d"):format(hum.Health) or "HP -"
+			if my then
+				text ..= (" | %d studs"):format((root.Position - my.Position).Magnitude)
+			end
+		end
+		title.Text, info.Text = name, text
+		fsText.Text = name .. "\n" .. text
+	end
+
+	-- ganti fungsi tengok player yang lama
+	look = function(p)
+		local root = rootOf(p)
+		if not root then return false end
+		if viewing == p then return true end
+		viewing, smooth = p, nil
+		yaw = select(2, root.CFrame:ToOrientation()) -- mula dari belakang player
+		clearMini()
+		if not full then mini.Visible = true end
+		describe()
+		return true
+	end
+
+	stopView = function()
+		viewing, drag = nil, nil
+		release()
+		mini.Visible = false
+		clearMini()
+	end
+
+	local function step(dir)
+		local list, at = {}, 0
+		for _, p in ipairs(Players:GetPlayers()) do
+			if p ~= me and rootOf(p) then
+				table.insert(list, p)
+				if p == viewing then at = #list end
+			end
+		end
+		if #list > 0 then look(list[(at - 1 + dir) % #list + 1]) end
+	end
+
+	local function zoom(value) dist = math.clamp(value, 4, 200) end
+
+	-- Butang
+	btn(mini, "FULL", 140, 4, 44, accent, function() setFull(true) end)
+	btn(mini, "X", 188, 4, 28, red, function() stopView() end)
+	btn(mini, "◀", 4, 178, 50, blue, function() step(-1) end)
+	btn(mini, "−", 58, 178, 50, blue, function() zoom(dist * 1.3) end)
+	btn(mini, "+", 112, 178, 50, blue, function() zoom(dist / 1.3) end)
+	btn(mini, "▶", 166, 178, 50, blue, function() step(1) end)
+	btn(fsBar, "◀", 3, 4, 34, blue, function() step(-1) end)
+	btn(fsBar, "▶", 222, 4, 34, blue, function() step(1) end)
+	btn(fsBar, "Mini", 260, 4, 40, accent, function() setFull(false) end)
+	btn(fsBar, "X", 303, 4, 34, red, function() stopView() end)
+
+	-- Drag untuk pusing, pinch / scroll untuk zoom
+	connect(pad.InputBegan, function(i)
+		if i.UserInputType == Touch or i.UserInputType == Mouse then
+			drag, lastPos = i, i.Position
+		end
+	end)
+	connect(UIS.InputBegan, function(i, used)
+		if full and not used and (i.UserInputType == Touch
+			or i.UserInputType == Enum.UserInputType.MouseButton2) then
+			drag, lastPos = i, i.Position
+		end
+	end)
+	connect(UIS.InputChanged, function(i, used)
+		if drag and (i == drag or (drag.UserInputType ~= Touch
+			and i.UserInputType == Enum.UserInputType.MouseMovement)) then
+			local d = i.Position - lastPos
+			if d.Magnitude == 0 then d = i.Delta end
+			lastPos = i.Position
+			yaw -= d.X * 0.008
+			pitch = math.clamp(pitch - d.Y * 0.008, -1.4, 1.4)
+		elseif full and not used and i.UserInputType == Enum.UserInputType.MouseWheel then
+			zoom(dist * (1 - i.Position.Z * 0.15))
+		end
+	end)
+	connect(UIS.InputEnded, function(i)
+		if drag and (i == drag or (drag.UserInputType ~= Touch
+			and i.UserInputType == drag.UserInputType)) then
+			drag = nil
+		end
+	end)
+	connect(UIS.TouchPinch, function(_, scale, _, state, used)
+		if used or not full then return end
+		if state == Enum.UserInputState.Begin then pinchFrom = dist end
+		drag = nil
+		zoom(pinchFrom / math.max(scale, 0.05))
+	end)
+
+	connect(RunService.RenderStepped, function(dt)
+		if not (viewing and mini.Visible) then return end
+		local root = rootOf(viewing)
+		if not root then return end
+		for _, actor in pairs(actors) do
+			for _, l in ipairs(actor.links) do
+				l[2].CFrame = l[1].CFrame
+				l[2].Transparency = l[1].Transparency
+			end
+		end
+		cam.CFrame = orbit(root, dt)
+	end)
+
+	task.spawn(function()
+		while alive do
+			task.wait(0.3)
+			if not viewing then
+				if mini.Visible or full then stopView() end
+			elseif afk or not viewing.Parent then
+				stopView()
+			else
+				pcall(describe)
+				local root = mini.Visible and rootOf(viewing)
+				if root then
+					local char = viewing.Character or root.Parent
+					pcall(updateActors, char, root.Position)
+					if not center or ((root.Position - center).Magnitude > 30
+						and os.clock() - builtAt > 1) then
+						buildScene(root.Position)
+					end
+				end
+			end
+		end
+	end)
+
+	press(stopBtn, function() stopView() end)
+
+	local previous = env.AntiLagHub
+	env.AntiLagHub = function()
+		stopView()
 		previous()
 	end
 end)
@@ -2831,17 +3459,17 @@ feature("Menu", function()
 		}},
 		{name = "Visual", items = {
 			{brightBtn, "anti dark bright terang gelap fog kabus"},
+			{ui.wasd, "wasd keyboard gerak movement button kawalan minecraft"},
 			{ui.stream, "streaming mode nama name hide sorok outfit baju"},
 			{ui.xray, "xray x-ray tembus dinding nampak"},
-			{ui.minimap, "minimap map radar dot player peta jarak filter lawan team musuh kawan"},
-			{ui.monster, "monster detector hantu horror killer entity npc kesan"},
+			{ui.minimap, "minimap map radar dot player peta jarak filter lawan team musuh kawan monster detector hantu horror killer entity npc kesan"},
 			{ui.emote, "emote dance tari wave gaya animasi fe"},
 			{ui.fakeLag, "fake lag pura freeze tersekat troll"},
 		}},
 		{name = "Players", items = {
-			{ui.antiFling, "anti fling tolak campak lontar lindung"},
+			{ui.antiFling, "anti fling tolak campak lontar lindung hacker"},
 			{ui.friend, "friend alert kawan notification"},
-			{stopBtn, "back to my view players camera kamera"},
+			{stopBtn, "back to my view players camera kamera spectate mini fullscreen"},
 			{countLabel, "players player pemain online view tengok spectate"},
 		}},
 		{name = "Server", items = {
@@ -3067,7 +3695,7 @@ feature("Menu", function()
 	dropdown(autoBtn, {timeRow})
 	dropdown(overBtn, {limitRow})
 	dropdown(ui.stream, {ui.outfit})
-	dropdown(ui.minimap, {ui.mapRange, ui.mapFilter})
+	dropdown(ui.minimap, {ui.mapRange, ui.mapFilter, ui.monster})
 	dropdown(ui.fakeLag, {ui.lagLevel})
 
 	local queued = false
