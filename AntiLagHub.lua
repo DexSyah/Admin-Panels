@@ -48,7 +48,7 @@ local GAME_SCRIPTS = {
 	-- }},
 }
 
--- AntiLag Hub v5.0
+-- AntiLag Hub v5.1
 local ICON_ID = "" -- optional: "rbxassetid://YOUR_IMAGE_ID"
 local HUB_W, HUB_H = 560, 400 -- maximum hub size (shrinks to fit the screen)
 
@@ -1946,7 +1946,7 @@ feature("Extras", function()
 		shutdown()
 	end)
 
-	notify("AntiLag Hub v5.0 ready")
+	notify("AntiLag Hub v5.1 ready")
 end)
 
 -- Memory Guard: remove new effects/textures before they pile up, and fix memory leaks
@@ -3624,7 +3624,7 @@ feature("Games", function()
 		unhook(state.box)
 		for _, o in ipairs(state.made) do pcall(function() o:Destroy() end) end
 		for _, shape in ipairs(state.drawn) do pcall(function() shape:Remove() end) end
-		state.made, state.drawn = {}, {}
+		if hub.unstuck then task.delay(0.1, hub.unstuck) end
 		return state.box ~= nil
 	end
 
@@ -3963,6 +3963,224 @@ feature("Games", function()
 	end
 end)
 
+-- Anti Stuck: get moving again when a script leaves the character stuck
+feature("AntiStuck", function()
+	local MOVERS = {BodyVelocity = true, BodyPosition = true, BodyGyro = true, BodyAngularVelocity = true,
+		BodyForce = true, BodyThrust = true, RocketPropulsion = true, AlignPosition = true,
+		AlignOrientation = true, LinearVelocity = true, AngularVelocity = true, VectorForce = true}
+	local on = true
+	local char, native, scanned = nil, {}, false -- movers the game itself put on you
+	local speed, jumpPower, jumpHeight = 16, 50, 7.2 -- last normal values
+	local safe, recent, recentAt = nil, nil, 0 -- places where you could walk
+	local lastPos, stuckFor, lastTap = nil, 0, -10
+	local fingers = {} -- touches on the joystick side of the screen
+
+	pcall(function()
+		local starter = game:GetService("StarterPlayer")
+		if (starter.CharacterWalkSpeed or 0) > 0 then speed = starter.CharacterWalkSpeed end
+	end)
+
+	local function body()
+		local c = me.Character
+		local hum = c and c:FindFirstChildOfClass("Humanoid")
+		local root = c and c:FindFirstChild("HumanoidRootPart")
+		return c, hum, root
+	end
+
+	local function adopt(c)
+		char, native, scanned = c, {}, false
+		safe, recent, lastPos, stuckFor = nil, nil, nil, 0
+		task.delay(2, function()
+			if char ~= c then return end
+			for _, v in ipairs(c:GetDescendants()) do
+				if MOVERS[v.ClassName] then native[v] = true end
+			end
+			scanned = true
+		end)
+	end
+
+	local function fromScript(o)
+		for _, state in pairs(env.AntiLagScripts or {}) do
+			for _, made in ipairs(state.made) do
+				if made == o then return true end
+			end
+		end
+		return false
+	end
+
+	-- a flying / holding force that the game did not put there
+	local function foreign(v)
+		return MOVERS[v.ClassName] == true and (fromScript(v) or (scanned and not native[v]))
+	end
+
+	local function embedded(c, root)
+		local ok, inside = pcall(function()
+			local params = OverlapParams.new()
+			params.FilterType = Enum.RaycastFilterType.Exclude
+			params.FilterDescendantsInstances = {c}
+			for _, part in ipairs(workspace:GetPartBoundsInBox(root.CFrame, root.Size * 0.5, params)) do
+				if part.CanCollide then return true end
+			end
+			return false
+		end)
+		return ok and inside
+	end
+
+	local function cameraHeld()
+		return not viewing and workspace.CurrentCamera.CameraType == Enum.CameraType.Scriptable
+	end
+
+	-- is something really holding the character? (walking into a wall is not)
+	local function problem(c, hum, root)
+		if hum.PlatformStand or (hum.Sit and not hum.SeatPart) or hum.WalkSpeed <= 0 then return true end
+		local state = hum:GetState()
+		if state == Enum.HumanoidStateType.Physics or state == Enum.HumanoidStateType.Ragdoll
+			or state == Enum.HumanoidStateType.PlatformStanding
+			or state == Enum.HumanoidStateType.FallingDown then
+			return true
+		end
+		for _, v in ipairs(c:GetDescendants()) do
+			if (v:IsA("BasePart") and v.Anchored) or foreign(v) then return true end
+		end
+		return embedded(c, root)
+	end
+
+	local function enableControls()
+		pcall(function()
+			require(me.PlayerScripts.PlayerModule):GetControls():Enable()
+		end)
+	end
+
+	local function free(withCamera)
+		local c, hum, root = body()
+		if not (hum and root and hum.Health > 0) then return false end
+		for _, v in ipairs(c:GetDescendants()) do
+			if v:IsA("BasePart") then
+				if v.Anchored then v.Anchored = false end
+			elseif foreign(v) then
+				v:Destroy()
+			end
+		end
+		hum.PlatformStand, hum.Sit, hum.AutoRotate = false, false, true
+		if hum.WalkSpeed <= 0 then hum.WalkSpeed = speed end
+		if hum.JumpPower <= 0 then hum.JumpPower = jumpPower end
+		if hum.JumpHeight <= 0 then hum.JumpHeight = jumpHeight end
+		for _, name in ipairs({"Running", "Jumping", "GettingUp", "Freefall", "Landed", "Climbing", "Swimming"}) do
+			pcall(function() hum:SetStateEnabled(Enum.HumanoidStateType[name], true) end)
+		end
+		root.AssemblyLinearVelocity = Vector3.zero
+		root.AssemblyAngularVelocity = Vector3.zero
+		pcall(function() hum:ChangeState(Enum.HumanoidStateType.GettingUp) end)
+		enableControls()
+		if withCamera and cameraHeld() then
+			workspace.CurrentCamera.CameraType = Enum.CameraType.Custom
+			workspace.CurrentCamera.CameraSubject = hum
+		end
+		return true
+	end
+
+	-- back to where you could walk, or a little higher
+	local function escape(root)
+		local spot = safe or recent
+		if spot then
+			root.CFrame = spot
+		else
+			root.CFrame += Vector3.new(0, 6, 0)
+		end
+	end
+
+	-- used when a game script is turned off
+	hub.unstuck = function()
+		local c, hum, root = body()
+		if hum and root and (problem(c, hum, root) or cameraHeld()) then free(true) end
+	end
+
+	-- trying to walk? (joystick, finger on the joystick side, or keys)
+	local function trying(hum)
+		if hum.MoveDirection.Magnitude > 0.1 or next(fingers) then return true end
+		for _, key in ipairs({"W", "A", "S", "D"}) do
+			if UIS:IsKeyDown(Enum.KeyCode[key]) and not UIS:GetFocusedTextBox() then return true end
+		end
+		return false
+	end
+
+	connect(UIS.InputBegan, function(i)
+		if i.UserInputType ~= Enum.UserInputType.Touch then return end
+		local size, p = workspace.CurrentCamera.ViewportSize, i.Position
+		local a, s = window.AbsolutePosition, window.AbsoluteSize
+		local onHub = window.Visible and p.X >= a.X and p.X <= a.X + s.X and p.Y >= a.Y and p.Y <= a.Y + s.Y
+		if not onHub and p.X < size.X * 0.4 and p.Y > size.Y * 0.4 then fingers[i] = true end
+	end)
+	connect(UIS.InputEnded, function(i) fingers[i] = nil end)
+
+	task.spawn(function()
+		while alive do
+			local dt = task.wait(0.25)
+			pcall(function()
+				local c, hum, root = body()
+				if c and c ~= char then adopt(c) end
+				if not (hum and root and hum.Health > 0) then return end
+				local pos = root.Position
+				local moved = lastPos and (pos - lastPos).Magnitude or 1
+				lastPos = pos
+				if moved > 0.4 then
+					stuckFor = 0
+					if not root.Anchored and hum.WalkSpeed > 0 then
+						speed = hum.WalkSpeed
+						if hum.JumpPower > 0 then jumpPower = hum.JumpPower end
+						if hum.JumpHeight > 0 then jumpHeight = hum.JumpHeight end
+						if hum.FloorMaterial ~= Enum.Material.Air and os.clock() - recentAt > 2 then
+							safe, recent, recentAt = recent, root.CFrame, os.clock()
+						end
+					end
+					return
+				end
+				-- Fake Lag freezes you on purpose; a real seat is not "stuck"
+				local faking = ui.fakeLag and ui.fakeLag:GetAttribute("On")
+				if not on or faking or hum.SeatPart or not trying(hum) then
+					stuckFor = 0
+					return
+				end
+				stuckFor += dt
+				if stuckFor < 1.5 then return end
+				stuckFor = 0
+				if problem(c, hum, root) then
+					local inWall = embedded(c, root)
+					free(false)
+					if inWall then escape(root) end
+					result.Text = "Anti Stuck: character freed"
+				elseif hum.MoveDirection.Magnitude < 0.1 then
+					enableControls() -- a script switched the joystick off
+				end
+			end)
+		end
+	end)
+
+	ui.antiStuck = item("TextButton", 36, "", blue)
+	setToggle(ui.antiStuck, "Anti Stuck", on)
+	press(ui.antiStuck, function()
+		on = not on
+		stuckFor = 0
+		setToggle(ui.antiStuck, "Anti Stuck", on)
+	end)
+
+	ui.unstuck = item("TextButton", 36, "Unstuck Now", blue)
+	press(ui.unstuck, function()
+		local again = os.clock() - lastTap < 4
+		lastTap = os.clock()
+		local c, _, root = body()
+		local inWall = c and root and embedded(c, root)
+		if not free(true) then
+			result.Text = "No character to free"
+		elseif again or inWall then
+			escape(root)
+			result.Text = "Moved you back to a safe spot"
+		else
+			result.Text = "Freed. Still stuck? Tap again"
+		end
+	end)
+end)
+
 -- Settings: Remember Settings, Auto Load and Stoppable Game Scripts
 feature("Settings", function()
 	local HttpService = game:GetService("HttpService")
@@ -4081,6 +4299,10 @@ feature("Menu", function()
 			{ui.autoRejoin, "auto rejoin disconnect server"},
 			{ui.status, "server status"},
 		}},
+		{tab = "Settings", title = "🧍  Character", items = {
+			{ui.antiStuck, "settings anti stuck character freeze cannot move bug"},
+			{ui.unstuck, "settings unstuck now free character"},
+		}},
 		{tab = "Settings", title = "💾  Save & Auto Load", items = {
 			{ui.remember, "settings remember save config"},
 			{ui.autoload, "settings auto load autoload delta start"},
@@ -4137,7 +4359,7 @@ feature("Menu", function()
 	text(header, {Position = UDim2.fromOffset(50, 8), Size = UDim2.fromOffset(98, 18),
 		Text = "AntiLag Hub", TextSize = 14})
 	local version = text(header, {Position = UDim2.fromOffset(152, 9), Size = UDim2.fromOffset(36, 16),
-		Text = "v5.0", TextSize = 10, BackgroundTransparency = 0, BackgroundColor3 = accent,
+		Text = "v5.1", TextSize = 10, BackgroundTransparency = 0, BackgroundColor3 = accent,
 		TextXAlignment = Enum.TextXAlignment.Center})
 	version:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(1, 0)
 	local gameName = text(header, {Position = UDim2.fromOffset(50, 26), Size = UDim2.new(1, -54, 0, 14),
@@ -4418,10 +4640,10 @@ feature("Restore", function()
 	local toggles = {
 		bar = infoBtn, bright = brightBtn, auto = autoBtn, over = overBtn, guard = ui.guard,
 		xray = ui.xray, minimap = ui.minimap, monster = ui.monster, antiFling = ui.antiFling,
-		fakeLag = ui.fakeLag, wasd = ui.wasd, stream = ui.stream, afk = afkBtn,
+		fakeLag = ui.fakeLag, antiStuck = ui.antiStuck, wasd = ui.wasd, stream = ui.stream, afk = afkBtn,
 	}
 	-- AFK goes last: it blacks out the screen
-	local ORDER = {"bar", "bright", "auto", "over", "guard", "xray", "minimap", "monster",
+	local ORDER = {"antiStuck", "bar", "bright", "auto", "over", "guard", "xray", "minimap", "monster",
 		"antiFling", "fakeLag", "wasd", "stream", "afk"}
 	local ready, last = false, ""
 
