@@ -4723,3 +4723,65 @@ end)
 if #failed > 0 then
 	result.Text = "Failed: " .. table.concat(failed, ", ")
 end
+
+
+-- Speed Changer: paste at the VERY BOTTOM of AntiLagHub.lua (do not replace the script)
+feature("Speed", function()
+	local on, value = false, 32
+	local hum, normal, applied
+
+	local button = item("TextButton", 36, "", red)
+	local row, down, up = stepper()
+	setToggle(button, "Speed Changer", false)
+
+	-- put both rows inside the Movement card
+	local anchor = ui.wasd or ui.antiFling or ui.fakeLag
+	if anchor then
+		button.Parent, row.Parent = anchor.Parent, anchor.Parent
+		button.Size, row.Size = UDim2.new(1, 0, 0, 36), UDim2.new(1, -14, 0, 36)
+		local function follow() -- hide together with the card
+			button.Visible, row.Visible = anchor.Visible, anchor.Visible
+		end
+		connect(anchor:GetPropertyChangedSignal("Visible"), follow)
+		follow()
+	end
+
+	local function change(v)
+		value = math.clamp(v, 8, 150)
+		row.Text = "Speed: " .. value
+	end
+	change(value)
+
+	-- give back the speed the game wanted
+	local function restore()
+		if hum and hum.Parent and hum.WalkSpeed > 0 then hum.WalkSpeed = normal end
+		hum, normal, applied = nil, nil, nil
+	end
+
+	press(button, function()
+		on = not on
+		if not on then restore() end
+		setToggle(button, "Speed Changer", on)
+	end)
+	press(down, function() change(value - 4) end)
+	press(up, function() change(value + 4) end)
+
+	connect(RunService.Heartbeat, function()
+		if not on then return end
+		local char = me.Character
+		local h = char and char:FindFirstChildOfClass("Humanoid")
+		if not h or h.WalkSpeed <= 0 then return end -- the game froze you on purpose
+		if h ~= hum or h.WalkSpeed ~= applied then
+			hum, normal = h, h.WalkSpeed -- new character, or the game changed it
+		end
+		h.WalkSpeed = value
+		applied = h.WalkSpeed
+	end)
+
+	local previous = env.AntiLagHub
+	env.AntiLagHub = function()
+		on = false
+		restore()
+		previous()
+	end
+end)
